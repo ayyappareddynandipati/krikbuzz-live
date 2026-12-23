@@ -1,0 +1,152 @@
+# Krikbuzz Live
+
+A real-time cricket match centre with AI. A demo T20 match (`demo`) plays forever, one ball about
+every 2.5 seconds. Every fan sees each ball within a second, a fan who drops off the network gets
+every missed ball back in order, and the match comes with AI commentary, over-by-over predictions
+with a live leaderboard, moderated fan chat and "Ask the match".
+
+- **Live link:** _add after deploy_ (Render, free plan)
+- **Docs:** [ARCHITECTURE.md](ARCHITECTURE.md) (diagram, data model, trade-offs), [REQUIREMENTS.md](REQUIREMENTS.md),
+  [AI_USAGE.md](AI_USAGE.md), [BUILD_LOG.md](BUILD_LOG.md), [INTERVIEW.md](INTERVIEW.md)
+
+## Test logins
+
+| Role | Email | Password | Can do |
+|---|---|---|---|
+| fan | `fan@krikbuzz.test` | `fan-demo-2026` | predict, chat, ask |
+| admin | `admin@krikbuzz.test` | `admin-demo-2026` | everything a fan can + `POST /api/matches/:id/simulate` |
+
+These are public, low-risk test accounts. The admin can only fast-forward the demo (max 12 balls per
+call, through the same safe write queue) or drive sandbox matches. Anyone can sign up as a fan;
+signup can never create an admin. Watching needs no login.
+
+## Feature status
+
+Status words: **Working live** = verified on the live link; **Tested locally** = verified against
+the local production build, not yet on the live link.
+
+| Item | Status | Proof |
+|---|---|---|
+| M1 Auth and roles (scrypt, JWT 12 h, roles on server) | Tested locally | contract tests: signup ignores `role`, 401/403 |
+| M2 Live feed, seq, scoreboard (legal balls only, run rate) | Tested locally | `tests/unit/engine.test.js`, `simulator.test.js` (restart) |
+| M3 Realtime fan-out < 1 s, reconnect replay | Tested locally | `realtime.test.js` (race), `npm run load -- --chaos`: 50 clients, 208 reconnects, 0 missing/dup/out-of-order, max 15 ms |
+| M4 Predictions, lock, one per over, scoring, live leaderboard | Tested locally | `predictions.test.js` (lock race, idempotent scoring) |
+| M5 Chat, 5 per 10 s (429), AI moderation (422) | Tested locally, with real AI on small samples | `chat.test.js`, `moderation.test.js` (fake model; local filter blocks clear abuse with AI off). Real AI, 22 Dec, `scripts/moderation-eval.js --sample` (10 messages): 8/8 that reached the AI correct: "what a sitter, he dropped it", "assassin mode on", "killer shot!" allowed by `gpt-oss-safeguard-20b`; "chod do yaar", "umpire needs glasses…" allowed and Hinglish abuse, hate and a threat blocked (422) by Gemini `gemini-3.1-flash-lite` after Groq's daily limit; 2 calls were lost to a retired Gemini model, now skipped. An earlier 12-message run blocked 12/12 abusive messages with `gpt-oss-safeguard-20b`. Small samples, not a benchmark |
+| M6a AI commentary for every ball, never blocking | Tested locally | All 1,112 scripted balls have a real AI line in `server/ai/commentary-seed.json` (199 `gpt-oss-120b`, 291 `qwen3.8-27b`, 622 Gemini `gemini-3.5-flash-lite`), each checked by the strict validator (names, numbers incl. number words, event, roles) and re-checked by a unit test and again at startup. Seeded into any new database; the ball is broadcast first, commentary follows by `seq` |
+| M6b Ask the match, grounded, refuses | Tested locally, with real AI on a small sample | `ask.test.js` (fake model). Real AI, 22 Dec, `scripts/ask-eval.js --sample`: 10/10 correct, 7 real AI calls; the 5 paraphrases the rules can't parse were answered via Gemini `gemini-3.1-flash-lite` because Groq's `gpt-oss-20b` and `qwen` hit their daily limit and were skipped. `gpt-oss-20b` itself answered no Ask question that day. Earlier, with `allam-2-7b`, 42/42 |
+| M7 Responsive UI, states, keyboard, screen reader | Tested locally | browser at 390 px and 1366 px |
+| Bonus: PWA offline scorecard | Tested locally | offline reload in Chromium |
+| Bonus: voice Ask | Tested locally (button), browser speech API | `client/src/components/Voice.jsx` |
+| G2 AI innings summary with 3 highlights | Tested locally (template path; AI path with a fake model) | `commentary.test.js` G2 test: broadcast at innings end, 3 code-computed highlights |
+| Bonus: wicket push notifications (Web Push, VAPID) | Tested locally (send stubbed) | `push.test.js`; button "Notify me of wickets" in Predict panel |
+| G1 Redis pub/sub, 2 instances, one simulator leader | Tested locally (not used on Render: one free instance) | `npm run scale:test`: same balls on both instances, one leader, failover with no seq gaps |
+
+## How the AI is used (honest version)
+
+- **Commentary is generated ahead of time, not per live ball.** One ball every 2.5 s is ~34,560 balls a
+  day, far above free LLM limits. The demo plays 5 seeded match scripts in random order, so each ball is
+  known in advance. `scripts/generate-commentary.js` wrote one AI line per ball (about 30 requests of whole overs,
+  Groq first, then Gemini), each validated against its ball data (names, numbers, event), and saved them in
+  `server/ai/commentary-seed.json`. The server copies that file into any new database, so Render never
+  generates commentary again, and every loop reuses it. The ball is broadcast
+  first; commentary follows as a separate WebSocket message linked by `seq`. Balls without a cached AI
+  line get a factual template line.
+- **Ask the match never lets the model write numbers.** The LLM only turns the question into a JSON
+  query from an allow-list; the server computes every number from the balls stored in MongoDB.
+- **Moderation:** local filter (Hindi, Hinglish, leetspeak, spaced letters, threats, links) then the LLM
+  with a 1.5 s timeout (Gemini gets 4 s); on failure the local verdict stands.
+- **Providers:** Groq first, then Google Gemini, then local rules. A model that returns 429 is skipped
+  until its retry time (a daily limit: until it resets); a retired model (404) is skipped for 6 h.
+  Commentary may never use the last 30 requests of a model: they are kept for Ask and moderation.
+- Turn the LLM off with `AI_ENABLED=false`: everything still works with templates, rules and the local filter.
+
+See [AI_USAGE.md](AI_USAGE.md) for prompts, guardrails and the build-time AI log.
+
+## Run it locally
+
+Requirements: Node 20+ (22 recommended).
+
+```bash
+npm install
+cp .env.example .env          # then fill in the values (see below)
+npm run mongo:local           # terminal 1: local MongoDB on :27018 (or use your Atlas URI)
+npm run build && npm start    # terminal 2: production build on http://localhost:3000
+# or for development with hot reload:
+npm run dev                   # API + WebSocket on :3000
+npm run dev:client            # Vite on :5173 (proxies /api and /ws)
+```
+
+### Environment (`.env.example`)
+
+| Variable | Needed | Notes |
+|---|---|---|
+| `MONGODB_URI` | yes | Atlas connection string, or `mongodb://127.0.0.1:27018/` with `npm run mongo:local` |
+| `JWT_SECRET` | yes | 32+ random characters |
+| `GROQ_API_KEY` | no | first AI provider |
+| `GEMINI_API_KEY` | no | backup AI provider (Google AI Studio). With neither key, AI features use their local fallbacks |
+| `SEED_FAN_PASSWORD`, `SEED_ADMIN_PASSWORD` | yes for test logins | creates the two accounts above at startup |
+| `BALL_INTERVAL_MS` (2500), `KEEP_LOOPS` (3), `OVERS_PER_INNINGS` (20) | no | simulator |
+| `AI_DAILY_REQUEST_BUDGET` (95 per Groq model), `GEMINI_DAILY_REQUEST_BUDGET` (200), `AI_RESERVE_FOR_LIVE` (30), `AI_MODEL_SMART` (Ask), `AI_MODEL_MODERATION`, `AI_MODEL_COMMENTARY`, `AI_MODEL_FAST` | no | model lists in order; plain names are Groq, `gemini:<name>` is Gemini. Defaults fit the free tiers |
+| `COMMENTARY_WARMUP` | no | `false` on Render: commentary comes only from the committed seed file |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | no | wicket push; generate with `npx web-push generate-vapid-keys` |
+| `REDIS_URL` | no | turns on multi-instance mode (G1) |
+
+## Tests
+
+```bash
+npm run lint
+npm test                       # unit + integration (in-memory MongoDB, no network)
+npm run test:contract          # contract tests on a local server
+BASE_URL=https://<live> ADMIN_EMAIL=admin@krikbuzz.test ADMIN_PASSWORD=admin-demo-2026 npm run test:contract
+npm run load -- --url https://<live> --clients 50 --seconds 60 --chaos
+node scripts/ask-eval.js --url https://<live> --sample      # 10 questions, at most 10 real AI calls
+node scripts/moderation-eval.js --sample                   # 10 messages, at most 10 real AI calls
+REDIS_URL=redis://localhost:6379 MONGODB_URI=mongodb://127.0.0.1:27018/ npm run scale:test   # G1, needs local Redis + MongoDB
+```
+
+Latest local results (22 Dec, evening): lint clean; build OK; `npm test` 69/69 (0 skipped);
+contract 12/12 against the local production build; load test 50 clients for 60 s with forced
+disconnects (211 reconnects): 0 missing, 0 duplicates, 0 out of order, delay p50 6 ms, p99 9 ms,
+max 9 ms (clock-corrected). These are local results, not live-link results.
+
+## API (required contract, kept exactly)
+
+| Method | Path | Body | Response |
+|---|---|---|---|
+| GET | `/api/health` | | `{ "status": "ok", ... }` |
+| POST | `/api/auth/signup` | `{email, password, name}` | `201 { token, user }` |
+| POST | `/api/auth/login` | `{email, password}` | `{ token, user }` |
+| GET | `/api/matches` | | `{ matches: [...] }` |
+| GET | `/api/matches/:id/balls?since=<seq>` | | `{ balls: [...], latestSeq, oldestSeq, truncated }` |
+| WS | `/ws?matchId=<id>&since=<seq>` | | messages `{"type":"ball","seq":n,...}`, plus `commentary`, `chat`, `leaderboard`, `hello`, `live`, `gap` |
+| POST | `/api/matches/:id/predictions` | `{innings, over, bucket}` (`0-5`, `6-10`, `11+`) | `201`, `409` duplicate or locked |
+| GET | `/api/matches/:id/leaderboard` | | `{ leaderboard: [...] }` |
+| POST | `/api/matches/:id/chat` | `{text}` | `201`, `422` abuse, `429` rate limit |
+| POST | `/api/matches/:id/ask` | `{question}` | `{ answer, ... }` |
+| POST | `/api/matches/:id/simulate` | `{balls?}` | admin only (`401`/`403` otherwise) |
+
+Extra endpoints: `GET /api/matches/:id` (snapshot + scorecard), `GET /api/matches/:id/chat`,
+`GET /api/matches/:id/predictions/me`, `GET /api/auth/me`.
+
+**Retention trade-off:** only the last 3 loops of balls are kept so the free database never fills.
+If `since` is older than that, you get balls from `oldestSeq` onward and `truncated: true`.
+
+## Deploy (Render + MongoDB Atlas, free)
+
+1. MongoDB Atlas: free cluster on AWS **Singapore**, a database user, Network Access `0.0.0.0/0`
+   (Render free has no fixed IPs).
+2. Render: New → Blueprint → this repo (`render.yaml`, free plan, Singapore; build
+   `npm ci --include=dev && npm run build`, start `node server/index.js`, health `/api/health`). Set
+   `MONGODB_URI`, `GROQ_API_KEY`, `GEMINI_API_KEY`, `SEED_FAN_PASSWORD`, `SEED_ADMIN_PASSWORD`,
+   `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` in the dashboard. In production the server refuses to start,
+   with a clear message, if `MONGODB_URI`, `JWT_SECRET` or the two seed passwords are missing.
+3. Keep it awake until 31 Jan: Render free services sleep after 15 minutes without traffic. Add an
+   UptimeRobot (free) HTTP monitor on `https://<live>/api/health` every 5 minutes with keyword `"ok"`.
+   One always-on free service uses ~744 of the 750 free hours per month. When the service restarts, the
+   simulator resumes from MongoDB: seq keeps increasing and the score continues.
+
+**Deploy readiness (tested locally on 22 Dec, not on Render):** a clean copy of only the committed files
+built with Render's exact commands on Node 22; an empty database got its indexes, both test logins, the
+demo match and all 1,112 commentary lines, with no duplicates after restarts; hard kill, a database
+outage and SIGTERM all recovered with no seq gaps; 50 clients for 10 minutes stayed at about 110 MB
+private memory and about 0.03 CPU cores on average; database size about 1 MB.

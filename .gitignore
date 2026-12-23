@@ -1,0 +1,16 @@
+# secrets
+.env
+.env.*
+!.env.example
+# dependencies and build output
+node_modules/
+dist/
+client/dist/
+coverage/
+# local data / logs
+.mongo-data/
+*.log
+test-results/
+# brief (not ours to publish)
+problem.pdf
+.playwright-mcp/

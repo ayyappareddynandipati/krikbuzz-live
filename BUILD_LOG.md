@@ -1,0 +1,113 @@
+# Build log: real bugs and how they were fixed
+
+Written as they happened on 22 Dec. Each entry: symptom → cause → fix → how it is now tested.
+
+1. **Seed logins returned 401.** The password `FanDemo#2026` in `.env` was cut at `#`, because `#` starts
+   a comment in `.env` files. Fix: seed passwords without `#` (`fan-demo-2026`). Lesson noted in `.env.example`.
+
+2. **All prediction tests failed with "login failed 401".** The test file imported `server/db.js` at the
+   top, which imported `config.js` *before* the test set its environment, so the config read the real
+   `.env` (different seed passwords). Fix: test files import server modules dynamically after `setup()`.
+
+3. **`node --test tests/unit/` crashed with MODULE_NOT_FOUND.** Node 22's test runner wants files or globs,
+   not folders. Fix: quoted globs in `package.json` (`"tests/unit/**/*.test.js"`).
+
+4. **Ask tests got 429 halfway.** The Ask limiter was 20 questions/min per IP. Judges testing from one
+   machine would hit it too. Fix: 60/min, configurable with `ASK_LIMIT_PER_MIN`.
+
+5. **A template commentary line was wrong.** "No-ball from Sawant and Nambiar takes 6 off it" did not say
+   "six". The validator (`validateLine`) caught it in `tests/unit/ai.test.js`, which checks every template
+   line of every script (1,112 balls). Fix: no-ball boundaries say "six"/"four".
+
+6. **The scoreboard spoiled the match.** The subtitle showed the script title ("Top-order Collapse")
+   while the first innings was still being played. Fix: show "First innings, 20 overs a side".
+
+7. **Content hidden under the sticky scoreboard.** Clicking a prediction bucket in a browser test failed
+   because the sticky header covered it after scrolling. Fix: the board publishes its height as
+   `--board-h` and `html { scroll-padding-top }` uses it, so focused elements are never hidden.
+
+8. **Moderation false positives found while writing tests.** "chod do yaar" (= "leave it") and
+   "bc it was short" (= "because") would have been blocked; "kya shot maara" (= "what a shot") matched a
+   threat pattern. Fix: removed `chod`, `bc`, `mc`, `maar` as single words; `mc`+`bc` together still block.
+   23 normal cricket phrases are now in `tests/unit/moderation.test.js`.
+
+9. **The lock-race test was not really racing.** First version: 1 accepted, 39 locked (the ball came too
+   early). Retuned so the first ball lands in the middle of the 40 requests; three runs gave 6/34, 8/32,
+   11/29 — both outcomes happen and every accepted prediction is timestamped before the ball.
+
+10. **React lint errors** (`set-state-in-effect`, refs written during render, `Date.now()` in render).
+    Fixes: the prediction form keeps its state keyed by the open over (no reset effect); the announce
+    callback ref is updated in an effect; no impure calls in render.
+
+11. **Offline page logged repeated WebSocket errors.** The feed kept retrying while the browser was
+    offline. Fix: when `navigator.onLine` is false the feed shows "Offline" and waits for the `online`
+    event; the service worker also serves the manifest and icon from cache.
+
+12. **Unit test arithmetic.** A chase test expected 6+6 to reach a target of 13. The engine was right,
+   the test was wrong; it now checks "12 of 13, need 1" and then the winning single.
+
+13. **The default LLM no longer existed.** When the real Groq key was added, `GET /models` showed that
+    `llama-3.1-8b-instant` is gone. Every AI call would have returned an error and fallen back silently,
+    so the app would have looked fine while using no AI at all. Fix: current models, one per feature
+    (own daily quota each); the health endpoint shows per-model usage and Groq's remaining requests.
+
+14. **Free-tier quota already used up.** Groq's headers showed ~100 requests/day per model, and "Used 100"
+    on three models before this project had sent any. Fix: commentary is generated offline in big batches
+    (~20 requests for 1,112 balls), committed, and seeded into new databases; Ask goes to the LLM only for
+    questions the rule parser can't handle; per-model budgets and cool-downs.
+
+15. **Real-AI moderation false positive.** `gpt-oss-safeguard-20b` blocked "chod do yaar, next over"
+    ("leave it, mate") as abuse. Fix: the prompt lists common Hinglish cricket phrases and their meaning.
+
+16. **Real-AI Ask mistakes, harmless but misleading.** A model mapped "has anyone hit a maximum?" to the
+    *fours* count and answered "how are they placed right now?" with the *first* innings. Fixes: the rule
+    parser knows "maximum" = six; LLM boundary questions always report fours and sixes; an innings number
+    from the LLM is dropped unless the question names an innings; clear questions never reach the LLM.
+
+17. **Eval artifacts.** The Ask eval asked about players of a squad that had just finished its loop (the
+    refusal was correct), and it waited on an unrelated model's cool-down. Fixed in `scripts/ask-eval.js`.
+
+18. **Moderation model too small for bursts.** `gpt-oss-safeguard-20b` allows only 2,000 tokens/min, so after
+    ~5 messages a minute it returned 429 and chat fell back to the local filter (fail-open). Fix: every AI
+    setting is a model list; a rate-limited model is skipped and the next one (qwen) is used.
+
+19. **Validator let swapped roles through.** A test batch wrote "Palle (the bowler) sends a flying six" and
+    "Varkey (the batter) delivers a dot ball": both names were in the ball, so the name check passed. Fix:
+    the bowler's surname may not be followed by a batting verb, nor the batter's by a bowling verb.
+
+20. **Real AI lines exposed three more validator gaps.** In the first 237 generated lines: "Palle (bowler)
+    *rockets* Varkey for six" (verb not in the list), numbers written as words ("fifty-nine") skipped the
+    digit check, and "Drouza" for Dsouza (a misspelled player). Fixes: more batting verbs; number words are
+    converted before the number check ("one" excepted: "that one" is not a statistic); a word within two
+    letters of a real squad name is rejected. 31 of 237 saved lines were dropped and regenerated.
+
+21. **Commentary used the last Groq requests.** The reserve for Ask and moderation was checked against
+    Groq's "remaining" header, which a fresh generator process doesn't know yet, so its first calls
+    spent the last `gpt-oss-120b` and `qwen` requests of the day. Fix: commentary may use a Groq model
+    only after Groq has reported more than the reserve left; unknown counts as reserved.
+
+22. **Gemini model retired.** `gemini-2.5-flash-lite` returned HTTP 404 "no longer available to new users",
+    which cost 2 of the 10 real moderation calls. Fix: defaults use `gemini-3.1-flash-lite` (probed: 200),
+    and any model that returns 404 is skipped for 6 hours.
+23. **Local filter let clear abuse through with no AI.** The 10-message real-AI sample showed that when
+    both providers were unavailable, "gadhe", a "cockroaches" hate line, "I know where you live, watch your
+    back", "ugly fat cow", follower spam and "teri maa ki" were allowed. And "we will kill them in the death
+    overs" (cricket talk) was blocked as a threat. Fix: phrase rules for hate, threats, spam and Hinglish
+    insults, a few romanised and script Telugu slurs, and threats only when aimed at "you". All added to
+    `moderation.test.js`, with "what a sitter" and "assassin mode on" in the allow list.
+24. **Sign-in dialog reopened as "Create account".** Found in the browser walk: after signing up and
+    signing out, "Sign in" opened the sign-up form. Fix: the dialog resets to sign-in mode when it closes.
+25. **Innings summary crashed in a fast loop.** `[summary] failed ... reading 'batting'` in the demo test:
+    the innings-ending ball could still be in flight to MongoDB. Fix: include the triggering ball, and
+    skip (no broadcast) if the innings can't be rebuilt.
+26. **Player answer said "batting" for a batter who was out.** Fix: "scored" when out, "batting on" when not.
+
+27. **Deploy readiness check (22 Dec).** Found and fixed:
+    - `server.listen` had no host; Render requires `0.0.0.0`. Now `HOST` defaults to `0.0.0.0`.
+    - `render.yaml` used the deprecated `autoDeploy`; now `autoDeployTrigger: commit`.
+    - Start command `npm start` added an npm process (~40 MB) between Render and the server; now
+      `node server/index.js`, so SIGTERM reaches the server directly. `engines.node` pinned to `>=22 <23`.
+    - Missing `SEED_*_PASSWORD` in production started a server with no test logins; now a clear startup error.
+    - `/api/health` hung while MongoDB was unreachable; the ping now gives up after 1 s (`"db":"down"`).
+    - No HTTP compression: 248 KB JS was sent as is; added `compression` (now 77 KB over the wire).
+    - Without VAPID keys `/push/key` returned 404, a console error on every page load; now `{ publicKey: null }`.

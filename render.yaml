@@ -1,0 +1,45 @@
+# Render Blueprint: one free Node web service serving the React build, /api and /ws.
+# Secrets are marked sync:false so you type them in the Render dashboard (never in Git).
+services:
+  - type: web
+    name: krikbuzz-live
+    runtime: node
+    plan: free
+    region: singapore # keep it next to the MongoDB Atlas cluster
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: node server/index.js # no npm wrapper: SIGTERM reaches the server directly, ~40 MB less RAM
+    healthCheckPath: /api/health
+    autoDeployTrigger: commit # deploy on every push to the linked branch
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "22"
+      - key: MONGOMS_DISABLE_POSTINSTALL # test-only MongoDB binary: don't download it on Render
+        value: "1"
+      - key: MONGODB_URI
+        sync: false
+      - key: MONGODB_DB
+        value: krikbuzz
+      - key: JWT_SECRET
+        generateValue: true
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GEMINI_API_KEY # backup AI provider
+        sync: false
+      - key: AI_ENABLED
+        value: "true"
+      - key: COMMENTARY_WARMUP # commentary comes from server/ai/commentary-seed.json; never spend requests on it here
+        value: "false"
+      - key: SEED_FAN_PASSWORD
+        sync: false
+      - key: SEED_ADMIN_PASSWORD
+        sync: false
+      - key: VAPID_PUBLIC_KEY
+        sync: false
+      - key: VAPID_PRIVATE_KEY
+        sync: false
+      - key: BALL_INTERVAL_MS
+        value: "2500"
+      - key: KEEP_LOOPS
+        value: "3"
