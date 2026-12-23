@@ -87,6 +87,15 @@ jitter, drops duplicates, fills any gap via `GET /balls?since`, and treats 12 s 
 Server side: ping every 20 s, terminate if no pong; a client with more than 4 MB queued is dropped (a full 3-loop replay is about 0.6 MB, so replaying clients are never cut off)
 (it reconnects and replays) so one slow phone can't hold memory. Up to 500 sockets per IP.
 
+**Scoreboard and scorecard** (`client/src/lib/matchState.js`): the browser runs the same pure scoring
+engine as the server on each `ball` message, so both change in one render with no request. The full match
+is fetched only on first load, after a reconnect, and on an innings or match change, after a random
+0.2-2 s delay so viewers don't all ask at once.
+
+**Who is calling?** (`server/lib/client-ip.js`) One function for the WebSocket limit and all Express limits.
+On Render it uses `CF-Connecting-IP`, which Cloudflare writes and visitors can't set (a faked one gets 403).
+X-Forwarded-For is not used: its first entry is whatever the caller typed and its last is a shared Render proxy.
+
 ## Predictions
 
 - Open over = the over after the one being bowled (`server/predictions/logic.js#nextOpenOver`), with
@@ -109,7 +118,9 @@ See `AI_USAGE.md` for prompts. Summary:
   `scripts/generate-commentary.js` (~60-80 balls per request, ~20 requests in total) and committed in
   `server/ai/commentary-seed.json`. At startup the server re-validates those lines and copies them into
   MongoDB, so a new deployment spends no LLM requests on commentary. Every line is validated against its
-  ball (names, numbers, event words); a ball without a valid AI line uses a factual template.
+  ball (names, numbers, event words, no runs for the bowler, no "out" on a dot ball) and no sentence pattern
+  repeats within a match (`commentary-facts.js`). A corrected line in the file replaces the stored one at
+  startup. 438 lines that failed or repeated were rewritten with Claude; a ball without a valid AI line uses a factual template.
   Live: the ball is broadcast first, then `{type:"commentary", seq}`.
 - **Ask the match.** Rules first: a regex parser handles clear questions and deliberate refusals
   (future, other matches, unknown players, off-topic). Only questions it can't parse go to the LLM,

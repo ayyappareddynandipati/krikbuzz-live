@@ -1,14 +1,20 @@
 // One hook owns all live match state: snapshot (REST) + live feed (WebSocket).
-import { useEffect, useRef, useState, useCallback } from 'react';
+// Every ball updates the scoreboard and the scorecard in the same render (see matchState.js).
+// The full match is fetched only on first load, after a reconnect, and on an innings or match change.
+import { useEffect, useRef, useState } from 'react';
 import { api } from './api.js';
 import { createFeed } from './feed.js';
+import { applyBall, applySnapshot, shouldRefetch } from './matchState.js';
 
-const MAX_FEED = 80;
 const CACHE_KEY = (id) => `kb.match.${id}`;
+// Every viewer sees the innings end at the same moment: spread their requests out.
+const refetchDelay = () => 200 + Math.random() * 1800;
 
 export function useMatch(matchId, { onAnnounce } = {}) {
-  const [match, setMatch] = useState(() => readCache(matchId));
-  const [balls, setBalls] = useState(() => readCache(matchId)?.lastSix || []);
+  const [live, setLive] = useState(() => {
+    const cached = readCache(matchId);
+    return { match: cached, balls: cached?.lastSix || [] };
+  });
   const [commentary, setCommentary] = useState({});
   const [leaderboard, setLeaderboard] = useState(null);
   const [chat, setChat] = useState(null);
@@ -19,72 +25,90 @@ export function useMatch(matchId, { onAnnounce } = {}) {
   useEffect(() => {
     announce.current = onAnnounce;
   });
-  const refreshTimer = useRef(null);
-
-  const refresh = useCallback(async () => {
-    try {
-      const { match: m } = await api(`/api/matches/${matchId}`);
-      setMatch(m);
-      setFromCache(false);
-      writeCache(matchId, m);
-      return m;
-    } catch (e) {
-      setError(e);
-      return null;
-    }
-  }, [matchId]);
 
   useEffect(() => {
     let feed;
     let cancelled = false;
+    let timer = null;
+    let state = null; // newest { match, balls }; React gets a copy through show()
+    const show = (next) => {
+      state = next;
+      setLive(next);
+    };
+
+    async function fetchMatch() {
+      try {
+        const { match } = await api(`/api/matches/${matchId}`);
+        if (cancelled) return;
+        show(applySnapshot(state || { match: null, balls: [] }, match));
+        setCommentary((c) => ({ ...c, ...linesOf(match.lastSix) }));
+        setFromCache(false);
+        setError(null);
+      } catch (e) {
+        if (!cancelled) setError(e);
+      }
+    }
+
+    function refetchSoon() {
+      if (timer) return; // one is already on its way
+      timer = setTimeout(async () => {
+        await fetchMatch();
+        timer = null;
+      }, refetchDelay());
+    }
+
     (async () => {
-      const m = await refresh();
+      await fetchMatch();
       if (cancelled) return;
-      if (m) {
-        setBalls(m.lastSix);
-        const c = {};
-        for (const b of m.lastSix) if (b.commentary) c[b.seq] = { text: b.commentary, source: b.commentarySource };
-        setCommentary(c);
+      let fresh = !!state; // false when we started offline from the saved copy
+      if (!state) {
+        const cached = readCache(matchId);
+        state = { match: cached, balls: cached?.lastSix || [] };
       }
       api(`/api/matches/${matchId}/leaderboard`).then((r) => !cancelled && setLeaderboard(r.leaderboard)).catch(() => !cancelled && setLeaderboard([]));
       api(`/api/matches/${matchId}/chat`).then((r) => !cancelled && setChat(r.messages)).catch(() => !cancelled && setChat([]));
       feed = createFeed({
         matchId,
         // started offline? resume from the cached snapshot's seq so replay fills the gap
-        initialSeq: (m || readCache(matchId))?.seq ?? null,
+        initialSeq: state.match?.seq ?? null,
         onStatus: (s) => {
           setStatus(s);
-          if (s.state === 'live') refresh(); // back online: fresh scorecard
+          if (s.state !== 'live') return;
+          if (!fresh) refetchSoon(); // back online
+          fresh = false; // the next 'live' is a reconnect
         },
         onBall: (b) => {
-          setBalls((prev) => [...prev, b].slice(-MAX_FEED));
-          if (b.commentary) setCommentary((c) => ({ ...c, [b.seq]: { text: b.commentary, source: b.commentarySource } }));
+          show(applyBall(state, b));
+          if (b.commentary) setCommentary((c) => ({ ...c, ...linesOf([b]) }));
           announce.current?.(b);
-          // keep the scorecard fresh, at most every ~2 s
-          if (!refreshTimer.current) {
-            refreshTimer.current = setTimeout(() => {
-              refreshTimer.current = null;
-              refresh();
-            }, b.overComplete || b.wicket ? 300 : 2000);
-          }
+          if (shouldRefetch(state, b)) refetchSoon();
         },
-        onMessage: (m2) => {
-          if (m2.type === 'commentary') setCommentary((c) => ({ ...c, [m2.seq]: { text: m2.text, source: m2.source } }));
-          else if (m2.type === 'leaderboard') setLeaderboard(m2.leaderboard);
-          else if (m2.type === 'chat') setChat((list) => [...(list || []), m2.message].slice(-100));
-          else if (m2.type === 'summary') announce.current?.({ summary: m2 });
+        onMessage: (m) => {
+          if (m.type === 'commentary') setCommentary((c) => ({ ...c, [m.seq]: { text: m.text, source: m.source } }));
+          else if (m.type === 'leaderboard') setLeaderboard(m.leaderboard);
+          else if (m.type === 'chat') setChat((list) => [...(list || []), m.message].slice(-100));
+          else if (m.type === 'summary') announce.current?.({ summary: m });
         },
       });
     })();
     return () => {
       cancelled = true;
       feed?.stop();
-      clearTimeout(refreshTimer.current);
-      refreshTimer.current = null;
+      clearTimeout(timer);
     };
-  }, [matchId, refresh]);
+  }, [matchId]);
 
-  return { match, balls, commentary, leaderboard, chat, status, error, fromCache, refresh };
+  // keep the offline copy as fresh as the screen
+  useEffect(() => {
+    if (live.match && !live.match.partial && !fromCache) writeCache(matchId, { ...live.match, lastSix: live.balls.slice(-6) });
+  }, [matchId, live, fromCache]);
+
+  return { match: live.match, balls: live.balls, commentary, leaderboard, chat, status, error, fromCache };
+}
+
+/** { seq: { text, source } } for the balls that carry their commentary. */
+function linesOf(balls) {
+  return Object.fromEntries(balls.filter((b) => b.commentary).map((b) => [b.seq, { text: b.commentary, source: b.commentarySource }]));
 }
 
 function readCache(id) {

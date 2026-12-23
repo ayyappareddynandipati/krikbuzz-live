@@ -99,4 +99,10 @@ test('seed file: valid AI lines for an unchanged script are copied into the data
   assert.equal(doc.text, good);
   assert.equal(await col.commentary().countDocuments({ scriptId: allScripts(20)[2].id }), 0);
   assert.equal(await com.seedFromFile(seed), 0, 'seeding twice writes nothing');
+
+  // a corrected line in a new release replaces the old one already stored in the live database
+  const better = good.replace(' to ', ' runs in to ');
+  seed.scripts[s.id].lines[0] = better;
+  assert.equal(await com.seedFromFile(seed), 1);
+  assert.equal((await col.commentary().findOne({ scriptId: s.id, idx: 0 })).text, better);
 });

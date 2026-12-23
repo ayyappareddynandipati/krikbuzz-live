@@ -5,9 +5,11 @@ import compression from 'compression';
 import cors from 'cors';
 import path from 'node:path';
 import fs from 'node:fs';
-import { rateLimit, ipKeyGenerator } from 'express-rate-limit';
+import { rateLimit } from 'express-rate-limit';
 import { config } from './config.js';
 import { errorHandler, httpError } from './lib/http.js';
+import { clientKey } from './lib/client-ip.js';
+import { userIdOf } from './auth/tokens.js';
 import { authRouter } from './auth/routes.js';
 import { matchRouter } from './match/routes.js';
 import { getDb } from './db.js';
@@ -16,7 +18,6 @@ const CLIENT_DIST = path.resolve('client/dist');
 
 export function createApp({ registry, hub, predictions, chat, ask, commentary, extras = [], scale = null }) {
   const app = express();
-  app.set('trust proxy', config.trustProxy);
   app.use(compression()); // gzip JSON and the React build (248 KB JS -> ~78 KB); /ws is not affected
   app.disable('x-powered-by');
 
@@ -64,6 +65,7 @@ export function createApp({ registry, hub, predictions, chat, ask, commentary, e
   const authLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
     limit: config.authLimitPerWindow,
+    keyGenerator: clientKey,
     standardHeaders: 'draft-8',
     legacyHeaders: false,
     message: { error: 'Too many auth attempts, try again later', code: 'rate_limited' },
@@ -79,7 +81,7 @@ export function createApp({ registry, hub, predictions, chat, ask, commentary, e
     const askLimiter = rateLimit({
       windowMs: 60 * 1000,
       limit: config.askLimitPerMin,
-      keyGenerator: (req) => req.get('authorization') || ipKeyGenerator(req.ip),
+      keyGenerator: (req) => userIdOf(req) || clientKey(req), // only a valid token counts as a user
       standardHeaders: 'draft-8',
       legacyHeaders: false,
       message: { error: 'Too many questions, slow down', code: 'rate_limited' },

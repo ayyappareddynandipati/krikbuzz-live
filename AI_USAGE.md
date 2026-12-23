@@ -32,7 +32,7 @@ model and therefore its own daily quota:
 
 | Feature | Model (env) | When the LLM is called | Prompt | Guardrails | Fallback |
 |---|---|---|---|---|---|
-| Commentary (M6a) | `openai/gpt-oss-120b` + `qwen/qwen3.8-27b` offline (`AI_MODEL_COMMENTARY` at runtime) | **Offline, once**, by `scripts/generate-commentary.js`: ~60-80 balls per request. Output committed in `server/ai/commentary-seed.json` and copied into any new database at startup. Render does not call the LLM for commentary (`COMMENTARY_WARMUP=false`) | `SYSTEM` in `server/ai/commentary.js` + JSON of the deliveries, each with an `id` | Every line is validated against its ball: only numbers from the ball, only players in the ball, wicket/six/four/extra words must match. Re-validated when seeded; the seed is tied to each script by a fingerprint | Factual template line |
+| Commentary (M6a) | `openai/gpt-oss-120b` + `qwen/qwen3.8-27b` offline (`AI_MODEL_COMMENTARY` at runtime) | **Offline, once**, by `scripts/generate-commentary.js`: ~60-80 balls per request. Output committed in `server/ai/commentary-seed.json` and copied into any new database at startup. Render does not call the LLM for commentary (`COMMENTARY_WARMUP=false`) | `SYSTEM` in `server/ai/commentary.js` + JSON of the deliveries, each with an `id` | Every line is validated against its ball: only numbers from the ball, only players in the ball, wicket/six/four/extra words must match, runs never go to the bowler, a dot ball never sounds like a wicket, no sentence pattern twice in a match. Re-validated when seeded; the seed is tied to each script by a fingerprint | Factual template line |
 | Ask the match (M6b) | `openai/gpt-oss-20b`, then `qwen/qwen3.8-27b` (`AI_MODEL_SMART`) | **Only for questions the rule parser can't parse**; timeout 3 s | `SYSTEM` in `server/ai/ask.js` + squads + question | Intent from an allow-list, strict zod schema, players must be in the squads, an innings is kept only if the question names one, boundary questions always answered with fours *and* sixes. **Answer text and every number come from code** over the MongoDB balls | Rule-based parser (which also handles all clear questions and refusals) |
 | Chat moderation (M5) | `openai/gpt-oss-safeguard-20b` (a safety-classifier model, only 2,000 tokens/min), then `qwen/qwen3.8-27b` (`AI_MODEL_MODERATION`) | Per message that passes the local filter, timeout 1.5 s | `SYSTEM` in `server/chat/moderation.js`, with Hinglish phrases that are *not* abuse | Message sent as JSON data; output is only `{allow, category}` | Local verdict |
 | Innings summary (G2) | `AI_MODEL_COMMENTARY` | Once per innings of each script (cached) | `server/ai/summary.js` | Highlights computed by code; the one sentence is validated | Template sentence |
@@ -63,6 +63,12 @@ live path could delay the feed. The demo plays five seeded scripts, so every bal
 1,112 balls, about 30 requests of whole overs (Groq, then Gemini), generated once, validated, committed, and reused for every loop on every
 deployment. The live ball is broadcast first; its commentary follows as a separate
 `{"type":"commentary","seq":...}` message. This is stated in the README.
+
+**Rewrite on 23 Dec:** a recheck of all 1,112 lines with stricter rules found 30 false lines and about 407
+repetitive ones. Trial batches with `gemini-3.5-flash-lite` (4 requests) were true but dull or vague, so 438 lines
+were written with Claude (the build tool) from the ball data and passed through the same validator. Lines now come
+from: Claude 438, Gemini 368, `qwen3.8-27b` 188, `gpt-oss-120b` 118. The `models` field in the seed file records
+which model wrote each line. No Ask or moderation quota was used.
 
 ### Prompt-injection stance
 

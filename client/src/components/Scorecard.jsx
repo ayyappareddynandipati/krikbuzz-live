@@ -1,4 +1,4 @@
-// Full scorecard from the server snapshot (rebuilt by the scoring engine).
+// Full scorecard. Updated on every ball by the scoring engine (lib/matchState.js).
 export function Scorecard({ match, fromCache }) {
   const card = match?.scorecard;
   if (!card) return <p className="muted">Loading the scorecard…</p>;

@@ -58,7 +58,7 @@ export const config = {
   maxWsPerIp: num(env.MAX_WS_PER_IP, 500),
   authLimitPerWindow: num(env.AUTH_LIMIT_PER_15MIN, 1000), // high enough that a 50-client test run (signup + login each) never hits it
   askLimitPerMin: num(env.ASK_LIMIT_PER_MIN, 60),
-  trustProxy: num(env.TRUST_PROXY, 1),
+  behindCloudflare: bool(env.RENDER, false), // Render sets RENDER=true itself; see lib/client-ip.js
 
   // optional extras
   redisUrl: env.REDIS_URL || '',

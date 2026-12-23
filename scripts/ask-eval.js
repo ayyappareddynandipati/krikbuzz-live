@@ -67,12 +67,13 @@ async function cooling() {
   return ask.every((m) => cd.includes(m)) ? cd : []; // wait only if every Ask model is rate limited
 }
 
+const callsBefore = await aiCalls(); // the server counts since its last restart
 let pass = 0;
 let llm = 0;
 const fails = [];
 const RUN = argv.includes('--sample') ? SAMPLE : CASES;
 for (const [qOrFn, ok, forbidden] of RUN) {
-  if (argv.includes('--sample') && (await aiCalls()) >= 10) {
+  if (argv.includes('--sample') && (await aiCalls()) - callsBefore >= 10) {
     console.log('stopping: 10 real AI calls used');
     break;
   }
@@ -95,6 +96,6 @@ for (const [qOrFn, ok, forbidden] of RUN) {
   console.log(`${good ? 'OK  ' : 'FAIL'} [${b.source}] ${got.padEnd(16)} | ${q}\n      -> ${b.answer}`);
   await sleep(WAIT ? 4000 : 300);
 }
-console.log(`\n${pass}/${RUN.length} correct, ${llm} answered via the LLM. Real AI calls: ${await aiCalls()}.`);
+console.log(`\n${pass}/${RUN.length} correct, ${llm} answered via the LLM. Real AI calls: ${(await aiCalls()) - callsBefore}.`);
 if (fails.length) console.log('Failed:', fails);
 process.exit(pass === RUN.length ? 0 : 1);

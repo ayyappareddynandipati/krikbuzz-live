@@ -111,3 +111,16 @@ Written as they happened on 22 Dec. Each entry: symptom → cause → fix → ho
     - `/api/health` hung while MongoDB was unreachable; the ping now gives up after 1 s (`"db":"down"`).
     - No HTTP compression: 248 KB JS was sent as is; added `compression` (now 77 KB over the wire).
     - Without VAPID keys `/push/key` returned 404, a console error on every page load; now `{ publicKey: null }`.
+
+28. **Scorecard one ball behind (23 Dec).** Measured on the live link: 9 of 10 updates showed the scorecard a ball
+    late, with about 10 full-match requests in 20 s per viewer. Cause: the board used the ball message, the card
+    waited for a refetch. Fix: `matchState.js` applies each ball to both with the server's engine; refetch only on
+    load, reconnect, innings or match change, with a random delay. Local browser: 334 of 334 updates in step.
+29. **Rate limits counted Render's proxies, and could be faked.** On the live link one laptop was counted under 3
+    changing internal proxy addresses, the WebSocket limit believed the first X-Forwarded-For value, and any made-up
+    login token gave a new Ask allowance. Fix: `server/lib/client-ip.js` for all limits; only valid tokens count.
+30. **False commentary passed the validator.** "Joseph dots it, Bhati out of play" and "Joseph finds a single, Ayaan
+    adds". Fix: `commentary-facts.js`; 30 false lines removed, 438 lines rewritten, 0 repeats. Also,
+    startup skipped balls that already had an AI line, so corrections would never have reached the live database;
+    now a changed line replaces the old one.
+31. **`ask-eval --sample` stopped too early.** It counted all AI calls since the server started, not its own. Fixed.

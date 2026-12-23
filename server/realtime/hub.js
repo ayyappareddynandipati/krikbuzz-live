@@ -12,6 +12,7 @@
 // and 4 happen with no live message in between.
 import { WebSocketServer } from 'ws';
 import { config } from '../config.js';
+import { clientKey } from '../lib/client-ip.js';
 
 const MAX_REPLAY = 3000;
 // A full replay (3 loops, ~760 balls x ~0.7 KB) is ~0.6 MB, so the cut-off must sit well above it.
@@ -38,7 +39,7 @@ export class Hub {
         return socket.destroy();
       }
       if (url.pathname !== '/ws') return socket.destroy();
-      const ip = clientIp(req);
+      const ip = clientKey(req);
       if ((this.perIp.get(ip) || 0) >= config.maxWsPerIp) {
         socket.write('HTTP/1.1 429 Too Many Requests\r\nConnection: close\r\n\r\n');
         return socket.destroy();
@@ -195,11 +196,4 @@ export class Hub {
   count(matchId) {
     return this.rooms.get(matchId)?.size || 0;
   }
-}
-
-export function clientIp(req) {
-  // Behind Render's proxy the real client IP is the first X-Forwarded-For entry.
-  const xff = req.headers['x-forwarded-for'];
-  if (config.trustProxy && xff) return String(xff).split(',')[0].trim();
-  return req.socket.remoteAddress || 'unknown';
 }

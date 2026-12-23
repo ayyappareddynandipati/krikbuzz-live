@@ -1,9 +1,11 @@
 // Service worker: offline app shell + offline scorecard, and wicket push notifications.
 // - Page navigations: network first, fall back to the cached shell.
 // - Built assets (/assets/*, fonts): cache first (file names contain a hash).
-// - Match snapshot GET /api/matches/<id>: network first, cached copy when offline.
+// - Leaderboard: network first, cached copy when offline.
+// - Match snapshot: not cached here. The page saves its scorecard after every ball (localStorage),
+//   which is newer than the last snapshot we fetched.
 // - Everything else (/api writes, /ws): never cached.
-const VERSION = 'kb-v1';
+const VERSION = 'kb-v2';
 const SHELL = ['/', '/manifest.webmanifest', '/icon.svg'];
 
 self.addEventListener('install', (e) => {
@@ -49,7 +51,7 @@ self.addEventListener('fetch', (e) => {
     e.respondWith(networkFirst(req, '/'));
   } else if (url.pathname.startsWith('/assets/') || SHELL.includes(url.pathname)) {
     e.respondWith(cacheFirst(req));
-  } else if (/^\/api\/matches\/[^/]+$/.test(url.pathname) || /^\/api\/matches\/[^/]+\/leaderboard$/.test(url.pathname)) {
+  } else if (/^\/api\/matches\/[^/]+\/leaderboard$/.test(url.pathname)) {
     e.respondWith(networkFirst(req));
   }
 });

@@ -16,6 +16,15 @@ export function verifyToken(token) {
   return jwt.verify(token, config.jwtSecret, { algorithms: ['HS256'] });
 }
 
+/** User id from a valid token, or null. No database call: used only to pick a rate limit key. */
+export function userIdOf(req) {
+  try {
+    return verifyToken((req.get('authorization') || '').replace(/^Bearer\s+/i, '')).sub;
+  } catch {
+    return null;
+  }
+}
+
 export function publicUser(u) {
   return { id: String(u._id), email: u.email, name: u.name, role: u.role };
 }
