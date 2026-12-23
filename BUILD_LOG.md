@@ -1,6 +1,6 @@
 # Build log: real bugs and how they were fixed
 
-Written as they happened on 22 Dec. Each entry: symptom → cause → fix → how it is now tested.
+Written as they happened on 22 and 23 Dec 2026. Test results are at the end. Each entry: symptom → cause → fix → how it is now tested.
 
 1. **Seed logins returned 401.** The password `FanDemo#2026` in `.env` was cut at `#`, because `#` starts
    a comment in `.env` files. Fix: seed passwords without `#` (`fan-demo-2026`). Lesson noted in `.env.example`.
@@ -139,3 +139,45 @@ Written as they happened on 22 Dec. Each entry: symptom → cause → fix → ho
     What used the CPU is not proven. Fix: interval 2.5 -> 2.3 s, and late ticks are now logged with our CPU use.
 34. **Ask refused "how are the batting side placed right now?"** The rules didn't know the phrase and the AI answered
     "unsupported". Fix: a rule for "how are / where do / what position are they" questions; no AI call. 6 phrasings tested.
+
+# Test results in detail
+
+## Live link, 23 Dec 2026 (latest)
+
+- **Contract tests:** 11/11. The chat test was left out because it calls the real AI; it passed in the previous live
+  run, and the chat code has not changed since.
+- **Load test:** 50 clients, 60 s, 216 forced reconnects: 0 missing, 0 duplicates, 0 out of order. Delay p50 47 ms,
+  p95 61 ms, p99 64 ms, max 71 ms (corrected for the clock difference).
+- **Ball timing:** 169 balls in a row at 2.3 s, longest gap 2,303 ms. The deploy itself: 2,374 ms, no seq gap.
+- **Limits (`scripts/limits-check.js`):** 7/7. One visitor is counted as one, faked addresses and made-up login tokens
+  change nothing, chat message 6 within 10 s gets 429.
+- **Scorecard:** same ball as the scoreboard on 20 of 20 updates; 1 full match request in 45 s.
+- **Browser:** signup, prediction, chat and reconnect at 390 px; layout and keyboard Tab order at 1366 px; offline reload
+  shows the saved scorecard; 0 console errors.
+- **Leaderboard:** correct predictions have received 10 points.
+- **Commentary:** the newest 60 balls all used lines from the committed seed file.
+- **Innings summary:** shown at the end of an innings (148/9), written by AI (`source: ai`), with 3 highlights worked out by code.
+- **Real AI, small samples:** Ask 9/10 with 7 calls (it refused "how are the batting side placed right now?", see 34);
+  moderation 6/6 (3 normal and 3 abusive messages, English and Hinglish).
+
+## Laptop, 23 Dec 2026
+
+- Lint clean, build OK, unit 49/49, integration 41/41, contract 12/12.
+- 50 clients, 60 s, 214 forced reconnects: 0 missing, 0 duplicates, 0 out of order, max 30 ms.
+- Change of server, two real processes at 2.3 s: normal handover 2.31 s; crash 4.0 and 4.9 s in two runs, at worst
+  about 5.6 s. So a crash breaks the 3-second rule once.
+
+## Laptop, 22 Dec 2026
+
+- **Moderation with real AI (10 messages):** 8 reached the AI and all 8 were right. "what a sitter, he dropped it",
+  "assassin mode on" and "killer shot!" were allowed by `gpt-oss-safeguard-20b`; "chod do yaar" and "umpire needs glasses" were
+  allowed, and Hinglish abuse, hate and a threat were blocked, by Gemini after Groq's daily limit. 2 calls were lost to a
+  retired Gemini model. An earlier run blocked 12 of 12 abusive messages.
+- **Ask with real AI (10 questions):** 10/10 with 7 calls. Gemini answered the 5 questions that the rules could not read,
+  because the Groq models had reached their daily limit. An earlier run with `allam-2-7b`: 42/42.
+- **Deploy rehearsal:** a clean copy of the committed files built with Render's commands on Node 22. An empty database got
+  its indexes, both test logins, the demo match and all 1,112 commentary lines, with no duplicates after restarts. A hard
+  kill, a database outage and SIGTERM all recovered with no seq gaps.
+- **10 minutes with 50 clients:** about 110 MB of memory (steady) and 0.03 CPU cores on average. Database about 1 MB.
+- **Redis with two servers (`npm run scale:test`):** same balls on both, one leader, no seq gaps after the leader was
+  killed. Not run again after the later changes to the simulator.

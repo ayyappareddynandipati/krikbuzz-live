@@ -9,7 +9,7 @@ Scoring: 100 core points + up to 30 bonus (capped at 100). Mandatory items count
 | Realtime | 20 | M3 fan-out within 1 s to every fan; reconnect with last seq gets every missed ball in order before live ones. Judges: 50 clients on the live link | `server/realtime/hub.js`, `client/src/lib/feed.js` | `tests/integration/realtime.test.js` (replay race, reconnect, 200 conns), `scripts/load-test.js --chaos` |
 | Predictions and leaderboard | 15 | M4 predict runs bucket of the next over; lock at over start; one per fan per over; 10 exact / 3 adjacent; live leaderboard | `server/predictions/*` | `tests/unit/predictions.test.js`, `tests/integration/predictions.test.js` (lock race, idempotent scoring) |
 | Fan chat | 10 | M5 realtime chat per match, 5 msgs / 10 s rate limit, AI moderation blocks abuse with HTTP 422 | `server/chat/*` | `tests/unit/moderation.test.js`, `tests/integration/chat.test.js` |
-| AI features | 18 | M6a one AI commentary line per ball, from ball data only, never blocking the feed. M6b "Ask the match" from stored data, never invents numbers, refuses what data can't answer | `server/ai/*` | `tests/unit/commentary.test.js`, `tests/unit/ask.test.js` (30+ questions) |
+| AI features | 18 | M6a one AI commentary line per ball, from ball data only, never blocking the feed. M6b "Ask the match" from stored data, never invents numbers, refuses what data can't answer | `server/ai/*` | `tests/unit/ai.test.js`, `tests/unit/commentary-facts.test.js`, `tests/integration/commentary.test.js`, `tests/integration/ask.test.js` (30+ questions) |
 | Engineering | 15 | Contract tests, unit tests, docs, commits, UX (M7: responsive, loading/empty/error states, keyboard, screen reader) | `tests/`, `client/` | `npm test`, `npm run test:contract`, `npm run lint` |
 | Bonus | +30 | G1 Redis pub/sub across 2 instances, G2 AI innings summary with 3 highlights, push notifications for wickets, offline PWA scorecard, voice Ask | see README feature table | see README |
 
@@ -31,7 +31,7 @@ Scoring: 100 core points + up to 30 bonus (capped at 100). Mandatory items count
 
 Extra response fields are allowed and used (for example `oldestSeq`, `truncated`, `openPrediction`).
 
-## Design rules from the build plan (checked off in PROGRESS.md)
+## Design rules
 
 - Demo match `demo` starts itself; a ball about every 2.3 s with drift correction, at most 3 s apart (no breaks between overs, innings, loops or deploys; a server crash is the exception, see README).
 - seq +1 forever across loops and restarts; score resets each loop; loop number stored; only recent loops kept (`oldestSeq`).

@@ -13,4 +13,8 @@ coverage/
 test-results/
 # brief (not ours to publish)
 problem.pdf
+# private working notes (kept on my laptop only)
+PROGRESS.md
+CLAUDE.md
+INTERVIEW.md
 .playwright-mcp/
