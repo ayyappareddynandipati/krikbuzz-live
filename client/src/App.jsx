@@ -138,7 +138,7 @@ export default function App() {
       </main>
 
       <footer className="foot">
-        A fictional demo match plays on a loop, one ball about every 2.5 seconds. Commentary is AI-written ahead of time from ball data.
+        A fictional demo match plays on a loop, one ball about every 2.3 seconds. Commentary is AI-written ahead of time from ball data.
       </footer>
 
       <div className="sr-only" aria-live="polite" aria-atomic="true">{announcement}</div>

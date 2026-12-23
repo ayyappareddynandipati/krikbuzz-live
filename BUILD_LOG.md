@@ -124,3 +124,18 @@ Written as they happened on 22 Dec. Each entry: symptom → cause → fix → ho
     startup skipped balls that already had an AI line, so corrections would never have reached the live database;
     now a changed line replaces the old one.
 31. **`ask-eval --sample` stopped too early.** It counted all AI calls since the server started, not its own. Fixed.
+
+32. **Two servers bowled during a deploy (23 Dec).** Evidence: Render log 09:15:25, 6 s after the new server started
+    listening: `[simulator] tick failed, will retry same ball next tick: seq conflict, resynced`. Render's docs: the
+    old server gets SIGTERM 60 s after the new one is live. No ball was lost or doubled (unique index), but ball 1894
+    came after 3,011 ms. A new test with two real processes failed on the old code (two leaders). Fix: a MongoDB lease
+    (`server/match/lease.js`). Now 0 conflicts and 0 errors when starting together, on handover (2.31 s gap) and
+    after a crash (4.0-4.9 s gap).
+33. **A 3,008 ms gap with only one server.** Separate problem: the old server already showed `maxGapMs` 3008 at
+    09:15:09, before the new one started. Evidence from the stored balls: ball 1826 came at 09:12:35.623, 3,008 ms
+    after the previous one, and the next came after only 1,930 ms. So the timer itself fired 508 ms late and then
+    caught up. Not the database: the next tick is scheduled before a ball is saved. Not the deploy: about ten late
+    ticks ran from 09:12:27, before the commit (09:14:08). Likely cause: Render's free 0.1 CPU gave the process no time.
+    What used the CPU is not proven. Fix: interval 2.5 -> 2.3 s, and late ticks are now logged with our CPU use.
+34. **Ask refused "how are the batting side placed right now?"** The rules didn't know the phrase and the AI answered
+    "unsupported". Fix: a rule for "how are / where do / what position are they" questions; no AI call. 6 phrasings tested.

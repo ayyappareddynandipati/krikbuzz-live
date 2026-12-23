@@ -1,6 +1,6 @@
 // AI commentary, generated AHEAD of time and reused.
 //
-// Why: a ball every 2.5 s is ~34,560 balls a day; free LLM tiers allow a tiny
+// Why: a ball every 2.3 s is ~37,570 balls a day; free LLM tiers allow a tiny
 // fraction of that. The demo plays seeded scripts, so every ball is known in
 // advance. We generate one AI line per scripted ball (one request per over),
 // validate it against the ball data, store it in MongoDB and reuse it forever.

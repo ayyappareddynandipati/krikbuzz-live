@@ -46,6 +46,14 @@ export function unknownName(question, roster, teams) {
   return null;
 }
 
+/** "How are the batting side placed?", "where do they stand?": a wordy way to ask for the score. */
+function asksHowTheyStand(q, team) {
+  const side = `(the )?(batting (side|team)|they|match|game${team ? `|${team.toLowerCase()}|${team.split(' ')[0].toLowerCase()}` : ''})`;
+  return new RegExp(`\\bhow (are|is) ${side}\\b.*\\b(placed|positioned|looking|going|getting on|standing)\\b`).test(q)
+    || new RegExp(`\\bwhere (do|does|are|is) ${side} (stand|standing|placed)\\b`).test(q)
+    || new RegExp(`\\bwhat position (are|is) ${side} in\\b`).test(q);
+}
+
 export function ruleIntent(question, roster, teams = []) {
   const q = ` ${question.toLowerCase().replace(/[?!.,]/g, ' ').replace(/\s+/g, ' ')} `;
   const innings = /\b(first|1st) innings\b|\binnings (1|one)\b/.test(q) ? 1 : /\b(second|2nd) innings\b|\binnings (2|two)\b|\bchase\b/.test(q) ? 2 : null;
@@ -62,6 +70,7 @@ export function ruleIntent(question, roster, teams = []) {
   if (players.length === 1 && /\b(how|when).*\b(out|dismiss\w*|get out|got out)\b|\bdismissal\b/.test(q)) return { intent: 'dismissal', params: { player: players[0] } };
   if (/\b(top|highest|leading|best) (run ?)?scorer\b|\bmost runs\b|\bhighest (individual )?score\b|\btop scorer\b|sabse (zyada|jyada) run/.test(q)) return { intent: 'top_scorer', params: { innings, team } };
   if (/\b(best|top|leading) bowl(er|ing)\b|\bmost wickets\b|\bbest figures\b|sabse (zyada|jyada) wicket/.test(q)) return { intent: 'best_bowler', params: { innings, team } };
+  if (!players.length && asksHowTheyStand(q, team)) return { intent: 'score', params: { innings } };
   if (/\bpartnership\b|\bstand\b/.test(q)) return { intent: 'partnership', params: { which: /\b(highest|biggest|best|largest|top)\b/.test(q) ? 'highest' : 'current', innings } };
   if (/\b(most expensive|costliest|biggest|best) over\b/.test(q)) return { intent: 'best_over', params: { innings } };
   const overM = /\bover (\d{1,2})\b|\b(\d{1,2})(st|nd|rd|th) over\b/.exec(q);

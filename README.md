@@ -1,7 +1,7 @@
 # Krikbuzz Live
 
 A real-time cricket match centre with AI. A demo T20 match (`demo`) plays forever, one ball about
-every 2.5 seconds. Every fan sees each ball within a second, a fan who drops off the network gets
+every 2.3 seconds. Every fan sees each ball within a second, a fan who drops off the network gets
 every missed ball back in order, and the match comes with AI commentary, over-by-over predictions
 with a live leaderboard, moderated fan chat and "Ask the match".
 
@@ -29,11 +29,11 @@ the local production build, not yet on the live link.
 |---|---|---|
 | M1 Auth and roles (scrypt, JWT 12 h, roles on server) | Working live | live contract tests 23 Dec + browser signup: signup ignores `role`, 401/403 |
 | M2 Live feed, seq, scoreboard (legal balls only, run rate) | Working live | live contract tests; `tests/unit/engine.test.js`, `simulator.test.js` (restart) |
-| M3 Realtime fan-out < 1 s, reconnect replay | Working live | live link, 23 Dec, 50 clients, 60 s: 212 forced reconnects, 0 missing/dup/out-of-order, p99 59 ms, max 71 ms (clock-corrected); `realtime.test.js` (race) |
+| M3 Realtime fan-out < 1 s, reconnect replay | Working live | live link, 23 Dec, 50 clients, 60 s: 213 forced reconnects, 0 missing/dup/out-of-order, p99 76 ms, max 197 ms (clock-corrected); `realtime.test.js` (race) |
 | M4 Predictions, lock, one per over, scoring, live leaderboard | Working live | live contract tests + browser prediction; `predictions.test.js` (lock race, idempotent scoring) |
 | M5 Chat, 5 per 10 s (429), AI moderation (422) | Working live, with real AI on small samples | live 23 Dec: message 6 in 10 s got 429, and a 6-message moderation sample was 6/6 correct; `chat.test.js`, `moderation.test.js` (fake model; local filter blocks clear abuse with AI off). Real AI, 22 Dec, `scripts/moderation-eval.js --sample` (10 messages): 8/8 that reached the AI correct: "what a sitter, he dropped it", "assassin mode on", "killer shot!" allowed by `gpt-oss-safeguard-20b`; "chod do yaar", "umpire needs glasses…" allowed and Hinglish abuse, hate and a threat blocked (422) by Gemini `gemini-3.1-flash-lite` after Groq's daily limit; 2 calls were lost to a retired Gemini model, now skipped. An earlier 12-message run blocked 12/12 abusive messages with `gpt-oss-safeguard-20b`. Small samples, not a benchmark |
-| M6a AI commentary for every ball, never blocking | Working live; the corrected lines are tested locally until the next deploy | All 1,112 scripted balls have a real AI line in `server/ai/commentary-seed.json` (438 Claude, 368 Gemini `gemini-3.5-flash-lite`, 188 `qwen3.8-27b`, 118 `gpt-oss-120b`), each checked by the strict validator (names, numbers incl. number words, event, roles, who gets the runs, no repeated sentence pattern in a match) and re-checked by a unit test and again at startup. Seeded into any new database; the ball is broadcast first, commentary follows by `seq` |
-| M6b Ask the match, grounded, refuses | Working live, with real AI on a small sample | live 23 Dec, `ask-eval.js --sample`: 9/10 (it refused "how are the batting side placed right now?", which it could have answered); `ask.test.js` (fake model). Real AI, 22 Dec, `scripts/ask-eval.js --sample`: 10/10 correct, 7 real AI calls; the 5 paraphrases the rules can't parse were answered via Gemini `gemini-3.1-flash-lite` because Groq's `gpt-oss-20b` and `qwen` hit their daily limit and were skipped. `gpt-oss-20b` itself answered no Ask question that day. Earlier, with `allam-2-7b`, 42/42 |
+| M6a AI commentary for every ball, never blocking | Working live | All 1,112 scripted balls have a real AI line in `server/ai/commentary-seed.json` (438 Claude, 368 Gemini `gemini-3.5-flash-lite`, 188 `qwen3.8-27b`, 118 `gpt-oss-120b`), each checked by the strict validator (names, numbers incl. number words, event, roles, who gets the runs, no repeated sentence pattern in a match) and re-checked by a unit test and again at startup. Seeded into any new database; the ball is broadcast first, commentary follows by `seq` |
+| M6b Ask the match, grounded, refuses | Working live, with real AI on a small sample | live 23 Dec, `ask-eval.js --sample`: 9/10 (it refused "how are the batting side placed right now?"; the rules now answer that one without AI, tested locally); `ask.test.js` (fake model). Real AI, 22 Dec, `scripts/ask-eval.js --sample`: 10/10 correct, 7 real AI calls; the 5 paraphrases the rules can't parse were answered via Gemini `gemini-3.1-flash-lite` because Groq's `gpt-oss-20b` and `qwen` hit their daily limit and were skipped. `gpt-oss-20b` itself answered no Ask question that day. Earlier, with `allam-2-7b`, 42/42 |
 | M7 Responsive UI, states, keyboard, screen reader | Working live at 390 px (signup, prediction, chat, reconnect); the rest tested locally | browser at 390 px and 1366 px |
 | Bonus: PWA offline scorecard | Tested locally | offline reload in Chromium |
 | Bonus: voice Ask | Tested locally (button), browser speech API | `client/src/components/Voice.jsx` |
@@ -43,7 +43,7 @@ the local production build, not yet on the live link.
 
 ## How the AI is used (honest version)
 
-- **Commentary is generated ahead of time, not per live ball.** One ball every 2.5 s is ~34,560 balls a
+- **Commentary is generated ahead of time, not per live ball.** One ball every 2.3 s is ~37,570 balls a
   day, far above free LLM limits. The demo plays 5 seeded match scripts in random order, so each ball is
   known in advance. `scripts/generate-commentary.js` wrote one AI line per ball (about 30 requests of whole overs,
   Groq first, then Gemini). 438 false or repetitive lines were later rewritten with Claude. Each line is validated against its ball data (names, numbers, event, who gets the runs) and saved in
@@ -85,7 +85,7 @@ npm run dev:client            # Vite on :5173 (proxies /api and /ws)
 | `GROQ_API_KEY` | no | first AI provider |
 | `GEMINI_API_KEY` | no | backup AI provider (Google AI Studio). With neither key, AI features use their local fallbacks |
 | `SEED_FAN_PASSWORD`, `SEED_ADMIN_PASSWORD` | yes for test logins | creates the two accounts above at startup |
-| `BALL_INTERVAL_MS` (2500), `KEEP_LOOPS` (3), `OVERS_PER_INNINGS` (20) | no | simulator |
+| `BALL_INTERVAL_MS` (2300), `KEEP_LOOPS` (3), `OVERS_PER_INNINGS` (20) | no | simulator |
 | `AI_DAILY_REQUEST_BUDGET` (95 per Groq model), `GEMINI_DAILY_REQUEST_BUDGET` (200), `AI_RESERVE_FOR_LIVE` (30), `AI_MODEL_SMART` (Ask), `AI_MODEL_MODERATION`, `AI_MODEL_COMMENTARY`, `AI_MODEL_FAST` | no | model lists in order; plain names are Groq, `gemini:<name>` is Gemini. Defaults fit the free tiers |
 | `COMMENTARY_WARMUP` | no | `false` on Render: commentary comes only from the committed seed file |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | no | wicket push; generate with `npx web-push generate-vapid-keys` |
@@ -105,9 +105,17 @@ node scripts/moderation-eval.js --sample                   # 10 messages, at mos
 REDIS_URL=redis://localhost:6379 MONGODB_URI=mongodb://127.0.0.1:27018/ npm run scale:test   # G1, needs local Redis + MongoDB
 ```
 
-Latest results, 23 Dec. **Live link** (the version deployed on 22 Dec): contract 12/12; 50 clients for 60 s
-with 212 forced reconnects: 0 missing, 0 duplicates, 0 out of order, delay p50 42 ms, p99 59 ms, max 71 ms
-(clock-corrected). **Local** (current code): lint clean, build OK, unit 47/47, integration 38/38, contract 12/12.
+Latest results, 23 Dec, commit `bf9e2c5`. **Live link:** contract 12/12; rate limit check 7/7; 50 clients for 60 s
+with 213 forced reconnects: 0 missing, 0 duplicates, 0 out of order, delay p50 48 ms, p99 76 ms, max 197 ms
+(clock-corrected). The small real-AI samples ran on the previous commit; the Ask and moderation logic has not
+changed since. **Local, current code** (2.3 s interval, single-server lease, Ask fix; not on the live link until
+the next deploy): lint clean, build OK, unit 49/49, integration 41/41, contract 12/12, 50 clients for 60 s with 214
+forced reconnects: 0 missing, 0 duplicates, 0 out of order.
+
+**Gap between balls when the server changes** (measured locally with two real processes at 2.3 s): normal
+handover (deploy) 2.31 s, no longer than usual. Crash with a second server waiting: 4.0 and 4.9 s in two runs, at
+worst about 5.6 s, so **a crash does break the 3-second rule once**. On Render only one server normally runs, so
+after a crash the gap is as long as Render needs to restart it (not measured).
 
 ## API (required contract, kept exactly)
 

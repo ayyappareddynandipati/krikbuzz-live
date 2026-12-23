@@ -1,6 +1,5 @@
 // Keeps one MatchRunner per match id in memory.
 import { col } from '../db.js';
-import { config } from '../config.js';
 import { MatchRunner, DEMO_ID } from './simulator.js';
 
 const SANDBOX_ID = /^[a-z0-9][a-z0-9-]{2,31}$/;
@@ -26,9 +25,9 @@ export class Registry {
     return runner;
   }
 
-  async startDemo({ autoStart = true } = {}) {
+  /** Loads the demo match. lease.js (or the Redis election) decides which server bowls it. */
+  async startDemo() {
     const r = await this.add(new MatchRunner({ matchId: DEMO_ID, auto: true }));
-    if (config.simulatorEnabled && autoStart) r.start();
     // restore sandbox matches created before a restart
     const sandboxes = await col.matches().find({ kind: 'sandbox' }).toArray();
     for (const m of sandboxes) {

@@ -16,7 +16,7 @@ import { getDb } from './db.js';
 
 const CLIENT_DIST = path.resolve('client/dist');
 
-export function createApp({ registry, hub, predictions, chat, ask, commentary, extras = [], scale = null }) {
+export function createApp({ registry, hub, predictions, chat, ask, commentary, extras = [], scale = null, lease = null }) {
   const app = express();
   app.use(compression()); // gzip JSON and the React build (248 KB JS -> ~78 KB); /ws is not affected
   app.disable('x-powered-by');
@@ -57,7 +57,7 @@ export function createApp({ registry, hub, predictions, chat, ask, commentary, e
       ws: hub ? { connections: hub.stats.connections, dropsSlow: hub.stats.dropsSlow } : null,
       ai: commentary ? commentary.status() : null,
       instance: config.instanceId,
-      scale: scale ? scale.status() : { redis: false, leader: true },
+      scale: scale ? scale.status() : { redis: false, leader: lease ? lease.isLeader() : true },
     });
   });
 

@@ -15,7 +15,7 @@
  │   └─ /api/health  { status: "ok" } + simulator/ws stats                        │
  │  ws  /ws?matchId&since   Hub: rooms per match, replay + buffer, heartbeats     │
  │                                                                                │
- │  MatchRunner "demo" (timer, 2.5 s)  ──save──► MongoDB ──then──► Hub.broadcast  │
+ │  MatchRunner "demo" (timer, 2.3 s)  ──save──► MongoDB ──then──► Hub.broadcast  │
  │        │ emits 'ball'                                                          │
  │        ├─► Commentary: cached AI line for (script, idx) → {type:"commentary"}  │
  │        ├─► Predictions: over complete → score (idempotent) → leaderboard       │
@@ -56,9 +56,11 @@ the WebSocket, "Ask the match" and prediction scoring can never disagree.
   so it includes wides, no-balls, byes, leg-byes, all wicket kinds, strike changes, all-out and an early
   chase finish. Seeds are searched deterministically until the match has the profile's shape.
 - Loop `n` plays `scriptForLoop(n)`: a seeded shuffle per cycle, never the same script twice in a row.
-- Timer: fixed timeline `start + k × 2500 ms` (drift correction). The next tick is scheduled *before*
+- Timer: fixed timeline `start + k × 2300 ms` (drift correction). The next tick is scheduled *before*
   the current ball is saved, so a slow save cannot delay the timeline. There are no pauses between
-  overs, innings or loops, so the gap is always ~2.5 s (< 3 s).
+  overs, innings or loops, so the gap is ~2.3 s. That leaves 0.7 s under
+  the 3 s limit for a late timer: on Render we measured one 508 ms late (BUILD_LOG 33). Late ticks are logged with
+  the CPU time we used, to show whether the machine or our code was slow.
 - Every write goes through one promise queue per match, so the admin `simulate` endpoint and the timer
   can never write the same seq or interleave.
 - Restart: read the newest ball (`seq`, `loop`, `scriptId`, `idx`) and continue from `idx + 1`.
@@ -68,6 +70,23 @@ the WebSocket, "Ask the match" and prediction scoring can never disagree.
   **Trade-off:** a client asking for `since` older than what we keep gets the oldest kept ball onward,
   plus `oldestSeq` and `truncated: true` (REST) or a `{type:"gap"}` message (WS). We chose bounded
   storage on the free tier over infinite history.
+
+## One server bowls at a time (`server/match/lease.js`)
+
+On a deploy, Render starts the new server and stops the old one about 60 seconds later, so two servers overlap.
+
+- One MongoDB document, `leases: { _id: 'simulator', owner, expiresAt }`, says who bowls. It is taken or renewed in
+  one atomic `findOneAndUpdate` using the database's clock (`$$NOW`), so server clocks don't matter.
+- The leader renews every 1 s; the lease lasts 3 s. Before each ball it checks that its lease is still valid.
+- The waiting server tries every 250 ms. It also reads the leader's new balls and sends them (with commentary) to
+  its own fans, because Render already routes new visitors to it.
+- SIGTERM: the leader finishes its ball and deletes the lease; the next server keeps the same 2.3 s rhythm.
+- Crash: the lease runs out, then the waiting server takes over and scores any over the old one missed.
+- The unique `{matchId, seq}` index stays as the last protection. A server that hits it takes the other's ball.
+- Measured gaps: handover 2.31 s, crash 4.0-4.9 s (worst case 2.3 + 3 + 0.25 = about 5.6 s).
+- Limits during the ~60 s overlap: a chat message or live leaderboard push reaches only fans on the same server
+  (both are saved, and shown on reload); admin `simulate` on the waiting server answers 503.
+- With `REDIS_URL` set, the Redis leader lock below is used instead of this lease.
 
 ## Realtime: how a reconnecting fan gets every missed ball
 
@@ -113,7 +132,7 @@ X-Forwarded-For is not used: its first entry is whatever the caller typed and it
 
 See `AI_USAGE.md` for prompts. Summary:
 
-- **Commentary.** 2.5 s per ball is ~34,560 balls/day, far above free LLM limits. So the LLM
+- **Commentary.** 2.3 s per ball is ~37,570 balls/day, far above free LLM limits. So the LLM
   never runs per live ball. Each scripted ball gets one AI line, generated offline by
   `scripts/generate-commentary.js` (~60-80 balls per request, ~20 requests in total) and committed in
   `server/ai/commentary-seed.json`. At startup the server re-validates those lines and copies them into

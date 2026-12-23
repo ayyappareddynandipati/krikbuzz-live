@@ -33,7 +33,7 @@ Extra response fields are allowed and used (for example `oldestSeq`, `truncated`
 
 ## Design rules from the build plan (checked off in PROGRESS.md)
 
-- Demo match `demo` starts itself; a ball about every 2.5 s with drift correction, never more than 3 s apart (no breaks between overs, innings or loops).
+- Demo match `demo` starts itself; a ball about every 2.3 s with drift correction, at most 3 s apart (no breaks between overs, innings, loops or deploys; a server crash is the exception, see README).
 - seq +1 forever across loops and restarts; score resets each loop; loop number stored; only recent loops kept (`oldestSeq`).
 - Save, then broadcast; never wait for AI.
 - Connect: buffer live → replay from DB → flush buffer deduplicated.

@@ -40,6 +40,6 @@ services:
       - key: VAPID_PRIVATE_KEY
         sync: false
       - key: BALL_INTERVAL_MS
-        value: "2500"
+        value: "2300" # the rule is at most 3 s: this leaves 0.7 s for a late timer
       - key: KEEP_LOOPS
         value: "3"

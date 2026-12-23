@@ -73,7 +73,7 @@ export function matchRouter({ registry, openOverFor, decorateBall }) {
 
   // Admin only. Sandbox ids: creates the match and bowls N balls instantly.
   // demo: fast-forwards up to 12 balls through the SAME serialized write queue,
-  // so seq stays unique and increasing and the 2.5 s timer keeps running.
+  // so seq stays unique and increasing and the 2.3 s timer keeps running.
   r.post('/:id/simulate', requireAuth, requireRole('admin'), async (req, res) => {
     const body = parse(simulateSchema, req.body);
     const id = req.params.id;

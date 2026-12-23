@@ -17,7 +17,7 @@ export const config = {
   jwtExpiresIn: env.JWT_EXPIRES_IN || '12h',
 
   // simulator
-  ballIntervalMs: num(env.BALL_INTERVAL_MS, 2500),
+  ballIntervalMs: num(env.BALL_INTERVAL_MS, 2300),
   oversPerInnings: num(env.OVERS_PER_INNINGS, 20),
   keepLoops: num(env.KEEP_LOOPS, 3), // how many recent loops of balls we keep
   simulatorEnabled: bool(env.SIMULATOR_ENABLED, true),

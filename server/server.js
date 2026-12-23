@@ -8,6 +8,7 @@ import { Hub } from './realtime/hub.js';
 import { loadBallsSince } from './match/routes.js';
 import { seedUsers } from './auth/routes.js';
 import { createPredictions } from './predictions/service.js';
+import { createSimulatorLease } from './match/lease.js';
 import { enableScaleOut } from './realtime/scale.js';
 
 export async function startServer({ port = config.port, mongoUri = config.mongoUri, dbName = config.dbName, quiet = false, modules = {} } = {}) {
@@ -34,6 +35,11 @@ export async function startServer({ port = config.port, mongoUri = config.mongoU
 
   // Order matters: broadcast first (fans see the ball now), then everything else.
   registry.onRunner((runner) => {
+    // a ball bowled by another server: show it to our fans; that server does the scoring and push
+    runner.on('remoteBall', (ball) => {
+      hub.broadcastBall(ball);
+      commentary?.onBall(ball, runner);
+    });
     runner.on('ball', (ball) => {
       hub.broadcastBall(ball);
       commentary?.onBall(ball, runner);
@@ -50,12 +56,17 @@ export async function startServer({ port = config.port, mongoUri = config.mongoU
 
   // G1: with REDIS_URL, broadcasts go through Redis and only the elected leader bowls.
   const scale = config.redisUrl ? await enableScaleOut({ hub, registry }) : null;
-  await registry.startDemo({ autoStart: !scale });
+  const demo = await registry.startDemo();
   await scale?.election.start();
-  predictions.catchUp().catch((e) => console.error('[predictions] catch-up failed', e.message));
+  const scoreMissed = () => predictions.catchUp().catch((e) => console.error('[predictions] catch-up failed', e.message));
+  // Without Redis, a lease in MongoDB makes sure only one server bowls (deploys overlap two servers).
+  // Whoever takes over also scores overs the old server had no time for.
+  const lease = !scale && config.simulatorEnabled ? createSimulatorLease({ runner: demo, onLead: scoreMissed }) : null;
+  scoreMissed();
+  await lease?.start();
   commentary?.start?.();
 
-  const app = createApp({ registry, hub, predictions, chat, ask, commentary, extras, scale });
+  const app = createApp({ registry, hub, predictions, chat, ask, commentary, extras, scale, lease });
   const server = http.createServer(app);
   server.keepAliveTimeout = 65000; // longer than Render's proxy idle timeout
   hub.attach(server);
@@ -66,6 +77,7 @@ export async function startServer({ port = config.port, mongoUri = config.mongoU
 
   async function close() {
     registry.stopAll();
+    await lease?.release(); // first, so the next server continues without waiting
     await scale?.election.stop();
     await scale?.bus.close();
     commentary?.stop?.();

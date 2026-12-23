@@ -2,7 +2,7 @@
 // - Remembers the last seq it applied; reconnects with ?since=<lastSeq>.
 // - Exponential backoff with jitter (0.5s, 1s, 2s ... max 15s).
 // - Ignores duplicates (seq <= lastSeq). If a gap appears, fills it over REST.
-// - If no message for 12s (balls come every 2.5s), assumes a dead link and reconnects.
+// - If no message for 12s (balls come every 2.3s), assumes a dead link and reconnects.
 
 export function createFeed({ matchId, onBall, onMessage, onStatus, initialSeq = null }) {
   let ws = null;

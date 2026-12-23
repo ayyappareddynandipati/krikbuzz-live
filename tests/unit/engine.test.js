@@ -147,3 +147,10 @@ test('loop order is random-looking but never repeats a script back to back', () 
     prev = id;
   }
 });
+
+test('the default ball interval leaves a safe margin under the 3 second rule', async () => {
+  const { config } = await import('../../server/config.js');
+  if (!process.env.BALL_INTERVAL_MS) assert.equal(config.ballIntervalMs, 2300);
+  const { readFileSync } = await import('node:fs');
+  assert.match(readFileSync('render.yaml', 'utf8'), /key: BALL_INTERVAL_MS\s+value: "2300"/);
+});

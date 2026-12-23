@@ -192,8 +192,13 @@ test('routing: the LLM is asked only for questions the rules cannot parse, and c
   assert.match(para.answer, new RegExp(best.name), 'numbers and names still come from the stored balls');
   // an innings the question never mentioned is dropped ("right now" = the current innings)
   const b2 = createAsk({ registry: t.registry, provider: { json: async () => ({ intent: 'score', params: { innings: 1 } }) } });
-  const now = await b2.ask(ID, 'how are the batting side placed right now?');
+  const now = await b2.ask(ID, "gimme the lowdown on where we're at");
   assert.equal(now.source, 'llm');
   assert.equal(now.params.innings, undefined);
   assert.match(now.answer, new RegExp(`${card.innings[1].runs}/${card.innings[1].wickets}`));
+  // the question the real AI refused on 23 Dec: now answered by the rules, no AI call
+  const placed = await a.ask(ID, 'how are the batting side placed right now?');
+  assert.equal(placed.source, 'rules');
+  assert.equal(placed.answer, now.answer);
+  assert.equal(seen.length, 1, 'no extra AI call');
 });

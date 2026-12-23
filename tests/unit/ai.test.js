@@ -75,6 +75,23 @@ test('rule parser covers common questions and refuses the rest', () => {
   for (const [q, intent] of Object.entries(cases)) assert.equal(ruleIntent(q, roster, teams).intent, intent, q);
 });
 
+test('"how are they placed" questions give the score without AI', () => {
+  const score = [
+    'how are the batting side placed right now?', // missed by the real AI on 23 Dec
+    'how is the batting team placed at the moment?',
+    'where do the batting side stand now?',
+    'what position are the batting team in?',
+    'how are they getting on out there?',
+    `how are ${teams[0]} looking?`,
+  ];
+  for (const q of score) assert.deepEqual(ruleIntent(q, roster, teams), { intent: 'score', params: { innings: null } }, q);
+  // close neighbours keep their own answer
+  assert.equal(ruleIntent('how is the current stand going?', roster, teams).intent, 'partnership');
+  assert.equal(ruleIntent(`how is ${roster[0]} looking?`, roster, teams).intent, 'player_stats');
+  assert.equal(ruleIntent('are they going to win?', roster, teams).intent, 'unsupported');
+  assert.equal(ruleIntent('how is the weather looking?', roster, teams).intent, 'unsupported');
+});
+
 test('provider reply parsing: plain JSON, <think> blocks and surrounding prose', async () => {
   const { extractJson } = await import('../../server/ai/provider.js');
   assert.deepEqual(extractJson('{"a":1}'), { a: 1 });

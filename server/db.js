@@ -33,6 +33,7 @@ export const col = {
   commentary: () => getDb().collection('commentary'),
   summaries: () => getDb().collection('summaries'),
   aiUsage: () => getDb().collection('ai_usage'),
+  leases: () => getDb().collection('leases'), // one document: which server runs the demo
   pushSubs: () => getDb().collection('push_subscriptions'),
 };
 

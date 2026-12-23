@@ -58,7 +58,7 @@ Rule since 22 Dec: full test runs use fake models; real models get **at most 10 
 
 ### Why commentary is generated offline
 
-A ball every 2.5 s is about 34,560 balls a day, far beyond ~100 requests/day, and calling the LLM on the
+A ball every 2.3 s is about 37,570 balls a day, far beyond ~100 requests/day, and calling the LLM on the
 live path could delay the feed. The demo plays five seeded scripts, so every ball is known in advance:
 1,112 balls, about 30 requests of whole overs (Groq, then Gemini), generated once, validated, committed, and reused for every loop on every
 deployment. The live ball is broadcast first; its commentary follows as a separate

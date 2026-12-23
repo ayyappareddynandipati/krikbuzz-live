@@ -1,5 +1,6 @@
 // The ball simulator. One MatchRunner per match.
-//  - "demo" runs by itself: one ball every BALL_INTERVAL_MS (2.5 s) with drift correction.
+//  - "demo" runs by itself: one ball every BALL_INTERVAL_MS (2.3 s) with drift correction,
+//    on one server at a time (lease.js).
 //  - sandbox matches (any other id) only move when an admin calls /simulate.
 // Every ball: assign seq -> SAVE to MongoDB -> emit 'ball' (broadcast, commentary,
 // prediction scoring all listen). Nothing here waits for AI.
@@ -8,6 +9,7 @@ import { col } from '../db.js';
 import { config } from '../config.js';
 import { getScript, scriptForLoop, SCRIPT_DEFS } from './scripts.js';
 import { createMatch, applyDelivery, scorecard } from './engine.js';
+import { httpError } from '../lib/http.js';
 
 export const DEMO_ID = 'demo';
 
@@ -15,6 +17,7 @@ const positionOf = (b, loop) => ({
   loop, innings: b.innings, over: b.over, inningsComplete: !!b.inningsComplete, matchComplete: !!b.matchComplete,
 });
 const RECENT = 12;
+const LATE_MS = 200; // log a tick that fires this much too late
 
 export class MatchRunner extends EventEmitter {
   constructor({ matchId, auto, oversPerInnings = config.oversPerInnings, intervalMs = config.ballIntervalMs, keepLoops = config.keepLoops }) {
@@ -27,6 +30,7 @@ export class MatchRunner extends EventEmitter {
     this.queue = Promise.resolve(); // serialises every write: no two balls can race
     this.timer = null;
     this.stopped = true;
+    this.mayBowl = null; // set by lease.js: is this server allowed to bowl?
     this.recent = []; // last few ball records, newest last
     this.lockPosition = null; // {loop, innings, over} of the delivery being bowled right now
     this.oldestSeq = null;
@@ -87,7 +91,11 @@ export class MatchRunner extends EventEmitter {
   start() {
     if (!this.auto || !this.stopped) return;
     this.stopped = false;
-    this.nextAt = Date.now() + this.intervalMs;
+    const now = Date.now();
+    // Keep the rhythm of the last ball (perhaps bowled by another server); if it is overdue, bowl now.
+    const due = (this.lastBall?.ts ?? now) + this.intervalMs;
+    this.nextAt = Math.min(Math.max(due, now), now + this.intervalMs);
+    this.stats.lastTickAt = 0;
     this.schedule();
   }
 
@@ -107,6 +115,11 @@ export class MatchRunner extends EventEmitter {
 
   async tick() {
     const startedAt = Date.now();
+    const cpu = process.cpuUsage(this.cpuAtLastTick);
+    this.cpuAtLastTick = process.cpuUsage();
+    const lateMs = startedAt - this.nextAt;
+    // Little CPU used by us + a late timer = the machine did not give us CPU time.
+    if (lateMs > LATE_MS) console.warn(`[simulator] timer fired ${lateMs} ms late (we used ${Math.round((cpu.user + cpu.system) / 1000)} ms of CPU since the last ball)`);
     if (this.stats.lastTickAt) this.stats.maxGapMs = Math.max(this.stats.maxGapMs, startedAt - this.stats.lastTickAt);
     this.stats.lastTickAt = startedAt;
     this.stats.ticks++;
@@ -115,6 +128,7 @@ export class MatchRunner extends EventEmitter {
     try {
       await this.step();
     } catch (e) {
+      if (e.code === 'not_leader') return; // another server bowls now; lease.js stops this timer
       this.stats.errors++;
       console.error('[simulator] tick failed, will retry same ball next tick:', e.message);
     }
@@ -123,6 +137,7 @@ export class MatchRunner extends EventEmitter {
   /** Bowl `n` balls through the single write queue. Used by the timer and by /simulate. */
   step(n = 1) {
     const run = async () => {
+      if (this.mayBowl && !(await this.mayBowl())) throw httpError(503, 'not_leader', 'The server is being replaced, try again in a minute');
       const out = [];
       for (let i = 0; i < n; i++) out.push(await this.bowlOne());
       return out;
@@ -154,8 +169,8 @@ export class MatchRunner extends EventEmitter {
       await col.balls().insertOne({ ...ball });
     } catch (e) {
       if (e?.code === 11000) {
-        // someone else (another instance) already wrote this seq: resync and skip
-        await this.init();
+        // another server already saved this seq (the lease should prevent it): take its ball instead
+        await this.readNewBalls();
         throw new Error('seq conflict, resynced', { cause: e });
       }
       throw e;
@@ -176,8 +191,25 @@ export class MatchRunner extends EventEmitter {
     return ball;
   }
 
+  /** Takes over balls that another server saved, in order, and passes them on to our own fans. */
+  catchUp() {
+    const p = this.queue.then(() => this.readNewBalls());
+    this.queue = p.catch(() => {});
+    return p;
+  }
+
+  async readNewBalls() {
+    const loop = this.loop;
+    const balls = await col.balls().find({ matchId: this.matchId, seq: { $gt: this.seq } }, { projection: { _id: 0 } }).sort({ seq: 1 }).toArray();
+    for (const ball of balls) {
+      this.applyRemote(ball);
+      this.emit('remoteBall', ball, this);
+    }
+    if (this.loop !== loop || this.oldestSeq == null) await this.refreshOldestSeq();
+  }
+
   /**
-   * Follower instances (Redis scale-out): apply a ball the leader already saved,
+   * Another server bowled this ball (lease.js or Redis scale-out): apply a ball it already saved,
    * so snapshot, seq and the prediction lock are right here too. No side effects.
    */
   applyRemote(ball) {

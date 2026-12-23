@@ -31,7 +31,7 @@ export function Predict({ matchId, latest, match, session, onSignIn, leaderboard
   const [mine, setMine] = useState(null);
   const [, tick] = useState(0);
   const open = nextOpenOver(latest, match?.oversPerInnings) || match?.openPrediction;
-  const interval = match?.ballIntervalMs || 2500;
+  const interval = match?.ballIntervalMs || 2300;
   const secs = lockEstimate(latest, interval);
   const openKey = open ? `${open.loop}-${open.innings}-${open.over}` : '';
   // form state belongs to one over: a new over starts with a clean form
