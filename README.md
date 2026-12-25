@@ -122,7 +122,7 @@ Latest results on the live link (23 Dec 2026, unless a date is shown):
 | Rate limits and faked addresses | 7 of 7 passed |
 | Real AI, small samples | Ask 9 of 10, moderation 6 of 6. The missed question is now answered by rules, without AI |
 
-On my laptop: 56 unit, 41 integration and 12 contract tests pass. More numbers are at the end of [BUILD_LOG.md](BUILD_LOG.md).
+On my laptop: 57 unit, 41 integration and 12 contract tests pass. More numbers are at the end of [BUILD_LOG.md](BUILD_LOG.md).
 
 ## API
 

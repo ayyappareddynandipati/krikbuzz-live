@@ -22,7 +22,9 @@ export function refusal(reason) {
   return { answer: REFUSE[reason] || REFUSE.no_data, refused: true, reason };
 }
 
-const fmtBat = (b) => `${b.name} ${b.runs}${b.out ? '' : '*'} (${b.balls} ball${b.balls === 1 ? '' : 's'}, ${b.fours}x4, ${b.sixes}x6)`;
+/** "1 run", "2 runs" */
+const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const fmtBat = (b) => `${b.name} ${b.runs}${b.out ? '' : '*'} (${count(b.balls, 'ball')}, ${b.fours}x4, ${b.sixes}x6)`;
 const fmtBowl = (b) => `${b.name} ${b.wickets}/${b.runs} in ${b.overs} overs (economy ${b.economy})`;
 
 function pickInnings(card, n) {
@@ -71,11 +73,11 @@ export function answerIntent(intent, ctx) {
     }
     case 'run_rate': {
       const inn = pickInnings(card, innNo);
-      let ans = `${inn.battingTeam}'s run rate is ${inn.runRate} (${inn.runs} runs in ${inn.overs} overs).`;
+      let ans = `${inn.battingTeam}'s run rate is ${inn.runRate} (${count(inn.runs, 'run')} in ${inn.overs} overs).`;
       if (inn.target && !inn.complete) {
         const need = inn.target - inn.runs;
         const left = state.oversPerInnings * 6 - inn.legalBalls;
-        ans += ` Required rate ${runRate(need, left)}: ${need} needed from ${left} balls.`;
+        ans += ` Required rate ${runRate(need, left)}: ${need} needed from ${count(left, 'ball')}.`;
       }
       return { answer: ans + asOf, data: { runRate: inn.runRate } };
     }
@@ -90,7 +92,7 @@ export function answerIntent(intent, ctx) {
       const need = inn2.target - inn2.runs;
       const left = state.oversPerInnings * 6 - inn2.legalBalls;
       return {
-        answer: `${inn2.battingTeam} need ${need} runs from ${left} balls to reach the target of ${inn2.target} (required rate ${runRate(need, left)}, current rate ${inn2.runRate}).${asOf}`,
+        answer: `${inn2.battingTeam} need ${count(need, 'run')} from ${count(left, 'ball')} to reach the target of ${inn2.target} (required rate ${runRate(need, left)}, current rate ${inn2.runRate}).${asOf}`,
         data: { target: inn2.target, need, ballsLeft: left, requiredRate: runRate(need, left) },
       };
     }
@@ -127,11 +129,11 @@ export function answerIntent(intent, ctx) {
       if (p.which === 'highest') {
         const best = [...inn.partnerships].sort((a, b) => b.runs - a.runs)[0];
         if (!best) return refusal('not_started');
-        return { answer: `Highest partnership in innings ${inn.number}: ${best.runs} runs off ${best.balls} balls between ${best.batters.join(' and ')}${best.current ? ' (still going)' : ''}.${asOf}`, data: best };
+        return { answer: `Highest partnership in innings ${inn.number}: ${count(best.runs, 'run')} off ${count(best.balls, 'ball')} between ${best.batters.join(' and ')}${best.current ? ' (still going)' : ''}.${asOf}`, data: best };
       }
       const cur = inn.partnerships.find((x) => x.current);
-      if (!cur) return { answer: `Innings ${inn.number} is over. Its last partnership was ${inn.partnerships.at(-1)?.runs ?? 0} runs.`, data: {} };
-      return { answer: `Current partnership: ${cur.runs} runs off ${cur.balls} balls between ${cur.batters.join(' and ')}.${asOf}`, data: cur };
+      if (!cur) return { answer: `Innings ${inn.number} is over. Its last partnership was ${count(inn.partnerships.at(-1)?.runs ?? 0, 'run')}.`, data: {} };
+      return { answer: `Current partnership: ${count(cur.runs, 'run')} off ${count(cur.balls, 'ball')} between ${cur.batters.join(' and ')}.${asOf}`, data: cur };
     }
     case 'player_stats':
     case 'dismissal': {
@@ -140,10 +142,10 @@ export function answerIntent(intent, ctx) {
       const bowl = card.innings.flatMap((i) => i.bowling).find((b) => b.name === name);
       if (intent.intent === 'dismissal') {
         if (!bat) return { answer: `${name} hasn't batted yet.${asOf}`, data: {} };
-        return { answer: bat.out ? `${name} was out ${bat.howOut} for ${bat.runs} (${bat.balls} balls).` : `${name} is not out on ${bat.runs} (${bat.balls} balls).${asOf}`, data: bat };
+        return { answer: bat.out ? `${name} was out ${bat.howOut} for ${bat.runs} (${count(bat.balls, 'ball')}).` : `${name} is not out on ${bat.runs} (${count(bat.balls, 'ball')}).${asOf}`, data: bat };
       }
       const parts = [];
-      if (bat) parts.push(`${bat.out ? 'scored' : 'batting on'} ${bat.runs}${bat.out ? '' : '*'} off ${bat.balls} balls (${bat.fours} fours, ${bat.sixes} sixes, strike rate ${bat.strikeRate})${bat.out ? `, out ${bat.howOut}` : ''}`);
+      if (bat) parts.push(`${bat.out ? 'scored' : 'batting on'} ${bat.runs}${bat.out ? '' : '*'} off ${count(bat.balls, 'ball')} (${count(bat.fours, 'four')}, ${bat.sixes} ${bat.sixes === 1 ? 'six' : 'sixes'}, strike rate ${bat.strikeRate})${bat.out ? `, out ${bat.howOut}` : ''}`);
       if (bowl) parts.push(`bowling ${bowl.wickets}/${bowl.runs} in ${bowl.overs} overs (economy ${bowl.economy})`);
       if (!parts.length) return { answer: `${name} is in the squad but hasn't batted or bowled yet.${asOf}`, data: {} };
       return { answer: `${name}: ${parts.join('; ')}.${asOf}`, data: { batting: bat || null, bowling: bowl || null } };
@@ -158,7 +160,7 @@ export function answerIntent(intent, ctx) {
       const A = stat(a);
       const B = stat(b);
       const line = (s) =>
-        `${s.n}: ${s.bat ? `${s.bat.runs} runs off ${s.bat.balls} (SR ${s.bat.strikeRate})` : 'did not bat'}${s.bowl ? `, ${s.bowl.wickets}/${s.bowl.runs} bowling` : ''}`;
+        `${s.n}: ${s.bat ? `${count(s.bat.runs, 'run')} off ${s.bat.balls} (SR ${s.bat.strikeRate})` : 'did not bat'}${s.bowl ? `, ${s.bowl.wickets}/${s.bowl.runs} bowling` : ''}`;
       let verdict = '';
       if (A.bat && B.bat && A.bat.runs !== B.bat.runs) verdict = ` ${A.bat.runs > B.bat.runs ? a : b} has more runs.`;
       else if (A.bowl && B.bowl && A.bowl.wickets !== B.bowl.wickets) verdict = ` ${A.bowl.wickets > B.bowl.wickets ? a : b} has more wickets.`;
@@ -167,7 +169,7 @@ export function answerIntent(intent, ctx) {
     case 'extras': {
       const inn = pickInnings(card, innNo);
       const e = inn.extras;
-      return { answer: `Extras in innings ${inn.number}: ${e.total} (${e.wide} wides, ${e.noball} no-balls, ${e.bye} byes, ${e.legbye} leg byes).${asOf}`, data: e };
+      return { answer: `Extras in innings ${inn.number}: ${e.total} (${count(e.wide, 'wide')}, ${count(e.noball, 'no-ball')}, ${count(e.bye, 'bye')}, ${count(e.legbye, 'leg bye')}).${asOf}`, data: e };
     }
     case 'boundaries': {
       const pool = innNo ? [pickInnings(card, innNo)] : card.innings;
@@ -184,7 +186,9 @@ export function answerIntent(intent, ctx) {
       if (p.player) who = ` by ${p.player}`;
       const scope = innNo ? ` in innings ${innNo}` : ' in the match';
       const kind = p.kind || 'all';
-      const ans = kind === 'sixes' ? `${sixes} sixes${who}${scope}.` : kind === 'fours' ? `${fours} fours${who}${scope}.` : `${fours} fours and ${sixes} sixes${who}${scope}.`;
+      const foursText = count(fours, 'four');
+      const sixesText = `${sixes} ${sixes === 1 ? 'six' : 'sixes'}`;
+      const ans = `${kind === 'sixes' ? sixesText : kind === 'fours' ? foursText : `${foursText} and ${sixesText}`}${who}${scope}.`;
       return { answer: ans.charAt(0).toUpperCase() + ans.slice(1) + asOf, data: { fours, sixes } };
     }
     case 'fall_of_wickets': {
@@ -206,7 +210,7 @@ export function answerIntent(intent, ctx) {
           at = i + 1;
         }
       });
-      return { answer: `The most expensive over in innings ${inn.number} was over ${at}, with ${max} runs.${asOf}`, data: { over: at, runs: max } };
+      return { answer: `The most expensive over in innings ${inn.number} was over ${at}, with ${count(max, 'run')}.${asOf}`, data: { over: at, runs: max } };
     }
     default:
       return refusal(intent.params?.reason || 'no_data');

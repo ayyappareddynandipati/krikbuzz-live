@@ -2,6 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { validateLine, templateLine } from '../../server/ai/commentary.js';
 import { validateIntent, ruleIntent, resolvePlayer } from '../../server/ai/ask.js';
+import { answerIntent } from '../../server/ai/stats.js';
+import { createMatch, applyDelivery } from '../../server/match/engine.js';
 import { getScript, allScripts } from '../../server/match/scripts.js';
 
 const s = getScript('s1-run-fest');
@@ -224,4 +226,30 @@ test('provider: Groq then Gemini, daily-limit 429s are skipped until reset, comm
   } finally {
     globalThis.fetch = realFetch;
   }
+});
+
+test('Ask answers say "1 run" and "1 ball", never "1 runs", after every ball of every script', () => {
+  const plain = ['score', 'top_scorer', 'best_bowler', 'run_rate', 'required_rate', 'last_over', 'partnership', 'extras', 'boundaries', 'best_over'];
+  let singular = 0;
+  for (const sc of allScripts()) {
+    const state = createMatch(sc.config);
+    const balls = [];
+    for (const outcome of sc.outcomes) {
+      balls.push({ ...applyDelivery(state, outcome), label: '0.1' });
+      const { batter, bowler } = balls.at(-1);
+      const intents = [
+        ...plain.map((intent) => ({ intent })),
+        { intent: 'partnership', params: { which: 'highest' } },
+        { intent: 'player_stats', params: { player: batter } },
+        { intent: 'dismissal', params: { player: batter } },
+        { intent: 'compare_players', params: { players: [batter, bowler] } },
+      ];
+      for (const i of intents) {
+        const { answer } = answerIntent(i, { state, balls });
+        assert.doesNotMatch(answer, /(?<![\d.])1 (runs|balls|fours|sixes|wides|no-balls|byes|leg byes|wickets)\b/, i.intent);
+        if (/(?<![\d.])1 (run|ball)\b/.test(answer)) singular++;
+      }
+    }
+  }
+  assert.ok(singular > 0);
 });
