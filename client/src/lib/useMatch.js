@@ -15,7 +15,7 @@ export function useMatch(matchId, { onAnnounce } = {}) {
     const cached = readCache(matchId);
     return { match: cached, balls: cached?.lastSix || [] };
   });
-  const [commentary, setCommentary] = useState({});
+  const [commentary, setCommentary] = useState(() => linesOf(readCache(matchId)?.lastSix || []));
   const [leaderboard, setLeaderboard] = useState(null);
   const [chat, setChat] = useState(null);
   const [status, setStatus] = useState({ state: 'connecting' });
@@ -98,10 +98,15 @@ export function useMatch(matchId, { onAnnounce } = {}) {
     };
   }, [matchId]);
 
-  // keep the offline copy as fresh as the screen
+  // keep the offline copy as fresh as the screen, commentary included (it arrives after its ball)
   useEffect(() => {
-    if (live.match && !live.match.partial && !fromCache) writeCache(matchId, { ...live.match, lastSix: live.balls.slice(-6) });
-  }, [matchId, live, fromCache]);
+    if (!live.match || live.match.partial || fromCache) return;
+    const lastSix = live.balls.slice(-6).map((b) => {
+      const line = commentary[b.seq];
+      return line ? { ...b, commentary: line.text, commentarySource: line.source } : b;
+    });
+    writeCache(matchId, { ...live.match, lastSix });
+  }, [matchId, live, commentary, fromCache]);
 
   return { match: live.match, balls: live.balls, commentary, leaderboard, chat, status, error, fromCache };
 }
