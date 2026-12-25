@@ -39,6 +39,7 @@ function Plates({ value, label }) {
 const STATUS_TEXT = {
   live: 'Live',
   connecting: 'Connecting',
+  polling: 'Live (slower updates)', // no WebSocket: balls come over REST
   reconnecting: 'Reconnecting',
   offline: 'Offline',
 };

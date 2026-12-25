@@ -3,6 +3,11 @@
 // - Exponential backoff with jitter (0.5s, 1s, 2s ... max 15s).
 // - Ignores duplicates (seq <= lastSeq). If a gap appears, fills it over REST.
 // - If no message for 12s (balls come every 2.3s), assumes a dead link and reconnects.
+// - While the WebSocket is down, asks for new balls over REST every 2.5s, so the score keeps moving.
+
+const POLL_MS = 2500;
+const SILENCE_MS = 12000;
+const MAX_CATCH_UP = 80; // the page shows no more balls than this (MAX_BALLS in matchState.js)
 
 export function createFeed({ matchId, onBall, onMessage, onStatus, initialSeq = null }) {
   let ws = null;
@@ -11,33 +16,70 @@ export function createFeed({ matchId, onBall, onMessage, onStatus, initialSeq = 
   let stopped = false;
   let retryTimer = null;
   let watchdog = null;
+  let pollTimer = null;
+  let polling = false; // the last poll worked, so the score is moving without a WebSocket
   let filling = false;
 
-  const setStatus = (s, extra = {}) => onStatus?.({ state: s, attempt, lastSeq, ...extra });
+  function setStatus(s, extra = {}) {
+    const state = polling && (s === 'reconnecting' || s === 'connecting') ? 'polling' : s;
+    onStatus?.({ state, attempt, lastSeq, ...extra });
+  }
 
   function applyBall(ball) {
     if (lastSeq != null && ball.seq <= lastSeq) return; // duplicate
     if (lastSeq != null && ball.seq > lastSeq + 1) {
-      fillGap(lastSeq, ball);
+      catchUp(); // this ball is saved already, so the answer includes it
       return;
     }
     lastSeq = ball.seq;
     onBall(ball);
   }
 
-  async function fillGap(from, pending) {
-    if (filling) return;
+  /** Fetch every ball after lastSeq. Returns true when the server answered. */
+  async function catchUp() {
+    if (filling || stopped) return false;
     filling = true;
     try {
-      const r = await fetch(`/api/matches/${encodeURIComponent(matchId)}/balls?since=${from}`);
-      const { balls } = await r.json();
-      for (const b of balls) applyBall(b);
+      const r = await fetch(`/api/matches/${encodeURIComponent(matchId)}/balls?since=${lastSeq ?? 0}`, { signal: AbortSignal.timeout(8000) });
+      if (!r.ok) return false;
+      const { balls, latestSeq } = await r.json();
+      if (stopped) return false;
+      if (lastSeq == null) {
+        lastSeq = latestSeq; // nothing on screen yet: the page fetches the full match
+        return true;
+      }
+      const recent = balls.slice(-MAX_CATCH_UP);
+      // Away for too long, or the server no longer keeps those balls: jump ahead. The page sees
+      // the jump in seq and fetches the full match.
+      if (recent.length && recent[0].seq > lastSeq + 1) lastSeq = recent[0].seq - 1;
+      for (const b of recent) applyBall(b);
+      return true;
     } catch {
-      /* the reconnect path will retry */
+      return false; // the next poll or the next ball tries again
     } finally {
       filling = false;
     }
-    if (pending.seq > (lastSeq ?? 0)) applyBall(pending);
+  }
+
+  function startPolling() {
+    if (pollTimer || stopped) return;
+    pollTimer = setTimeout(async () => {
+      const mine = pollTimer;
+      const ok = await catchUp();
+      if (pollTimer !== mine) return; // the WebSocket came back, or we went offline
+      pollTimer = null;
+      if (ok !== polling) {
+        polling = ok;
+        setStatus('reconnecting');
+      }
+      startPolling();
+    }, POLL_MS);
+  }
+
+  function stopPolling() {
+    clearTimeout(pollTimer);
+    pollTimer = null;
+    polling = false;
   }
 
   function armWatchdog() {
@@ -48,7 +90,7 @@ export function createFeed({ matchId, onBall, onMessage, onStatus, initialSeq = 
       } catch {
         /* ignore */
       }
-    }, 12000);
+    }, SILENCE_MS);
   }
 
   function connect() {
@@ -58,6 +100,8 @@ export function createFeed({ matchId, onBall, onMessage, onStatus, initialSeq = 
     if (lastSeq != null) q.set('since', String(lastSeq));
     setStatus(attempt ? 'reconnecting' : 'connecting');
     ws = new WebSocket(`${proto}://${location.host}/ws?${q}`);
+    armWatchdog(); // some networks never answer: do not wait for ever
+    startPolling(); // stops as soon as the WebSocket is live
     ws.onopen = () => armWatchdog();
     ws.onmessage = (ev) => {
       armWatchdog();
@@ -70,9 +114,12 @@ export function createFeed({ matchId, onBall, onMessage, onStatus, initialSeq = 
       if (m.type === 'ball') applyBall(m);
       else if (m.type === 'live') {
         attempt = 0;
+        stopPolling();
         setStatus('live');
       } else if (m.type === 'hello' && lastSeq == null) {
         lastSeq = m.seq; // fresh start: snapshot came over REST, live from here
+      } else if (m.type === 'gap') {
+        lastSeq = Math.max(lastSeq ?? 0, m.oldestSeq - 1); // older balls are gone: replay starts here
       } else onMessage?.(m);
     };
     ws.onclose = () => {
@@ -81,9 +128,11 @@ export function createFeed({ matchId, onBall, onMessage, onStatus, initialSeq = 
       attempt += 1;
       const delay = Math.min(15000, 500 * 2 ** (attempt - 1)) * (0.7 + Math.random() * 0.6);
       if (navigator.onLine === false) {
+        stopPolling();
         setStatus('offline'); // the 'online' event reconnects us
         return;
       }
+      startPolling();
       setStatus('reconnecting', { retryInMs: Math.round(delay) });
       retryTimer = setTimeout(connect, delay);
     };
@@ -105,6 +154,7 @@ export function createFeed({ matchId, onBall, onMessage, onStatus, initialSeq = 
       stopped = true;
       clearTimeout(retryTimer);
       clearTimeout(watchdog);
+      stopPolling();
       window.removeEventListener('online', onOnline);
       ws?.close();
     },

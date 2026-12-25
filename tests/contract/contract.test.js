@@ -1,9 +1,15 @@
 // Contract tests for the required API. Run against any deployment:
 //   BASE_URL=https://your-app.onrender.com ADMIN_EMAIL=... ADMIN_PASSWORD=... npm run test:contract
+// On a deployed link the two tests that post to the demo match (a prediction and chat messages) are
+// skipped, because real fans would see them. ALLOW_LIVE_WRITES=1 runs them too.
 // Without BASE_URL a local server with an in-memory MongoDB is started.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { api, wsClient, setup, ADMIN, sleep, seqProblems } from '../helpers.js';
+
+const skip = process.env.BASE_URL && !/\/\/(localhost|127\.0\.0\.1)[:/]/.test(`${process.env.BASE_URL}/`) && process.env.ALLOW_LIVE_WRITES !== '1'
+  ? 'would leave test data on the live demo match'
+  : false;
 
 let base;
 let local;
@@ -106,7 +112,7 @@ test('WS /ws?matchId&since: "type":"ball" with increasing seq; reconnect replays
   await c2.close();
 });
 
-test('POST /api/matches/:id/predictions: auth, validation, 201, duplicate 409, locked 409', async () => {
+test('POST /api/matches/:id/predictions: auth, validation, 201, duplicate 409, locked 409', { skip }, async () => {
   const u = await A.signup('Predictor');
   assert.equal((await A.post('/api/matches/demo/predictions', { innings: 1, over: 1, bucket: '0-5' })).status, 401);
   assert.equal((await A.post('/api/matches/demo/predictions', { innings: 1, over: 2, bucket: '5-7' }, u.token)).status, 400);
@@ -134,7 +140,7 @@ test('GET /api/matches/:id/leaderboard', async () => {
   for (const e of r.body.leaderboard) assert.ok(typeof e.name === 'string' && Number.isInteger(e.points));
 });
 
-test('POST /api/matches/:id/chat: 201 clean, 422 abuse, 429 after 5 in 10 s', async () => {
+test('POST /api/matches/:id/chat: 201 clean, 422 abuse, 429 after 5 in 10 s', { skip }, async () => {
   const u = await A.signup('Chatty');
   assert.equal((await A.post('/api/matches/demo/chat', { text: 'hi' })).status, 401);
   const ok = await A.post('/api/matches/demo/chat', { text: 'What a killer shot!' }, u.token);

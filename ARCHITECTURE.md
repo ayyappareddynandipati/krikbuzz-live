@@ -102,6 +102,8 @@ are written back-to-back.
 
 Client side (`client/src/lib/feed.js`): remembers `lastSeq`, reconnects with exponential backoff and
 jitter, drops duplicates, fills any gap via `GET /balls?since`, and treats 12 s of silence as a dead link.
+While the WebSocket is down it polls the same endpoint every 2.5 s, so the score keeps moving; chat and the
+leaderboard wait for the WebSocket. Tested by `tests/unit/feed.test.js`.
 
 Server side: ping every 20 s, terminate if no pong; a client with more than 4 MB queued is dropped (a full 3-loop replay is about 0.6 MB, so replaying clients are never cut off)
 (it reconnects and replays) so one slow phone can't hold memory. Up to 500 sockets per IP.

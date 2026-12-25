@@ -55,7 +55,8 @@ export function createApp({ registry, hub, predictions, chat, ask, commentary, e
       db,
       demo: demo ? { seq: demo.seq, loop: demo.loop, maxGapMs: demo.stats.maxGapMs, errors: demo.stats.errors } : null,
       ws: hub ? { connections: hub.stats.connections, dropsSlow: hub.stats.dropsSlow } : null,
-      ai: commentary ? commentary.status() : null,
+      // AI providers, models and quota are for the developer, not for visitors
+      ...(config.env === 'production' ? {} : { ai: commentary ? commentary.status() : null }),
       instance: config.instanceId,
       scale: scale ? scale.status() : { redis: false, leader: lease ? lease.isLeader() : true },
     });

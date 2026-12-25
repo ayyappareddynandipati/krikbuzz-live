@@ -1,5 +1,6 @@
 // One hook owns all live match state: snapshot (REST) + live feed (WebSocket).
 // Every ball updates the scoreboard and the scorecard in the same render (see matchState.js).
+// If the WebSocket is down, the feed gets the balls over REST instead (state 'polling').
 // The full match is fetched only on first load, after a reconnect, and on an innings or match change.
 import { useEffect, useRef, useState } from 'react';
 import { api } from './api.js';
@@ -60,6 +61,7 @@ export function useMatch(matchId, { onAnnounce } = {}) {
     (async () => {
       await fetchMatch();
       if (cancelled) return;
+      let wasPolling = false;
       let fresh = !!state; // false when we started offline from the saved copy
       if (!state) {
         const cached = readCache(matchId);
@@ -73,7 +75,9 @@ export function useMatch(matchId, { onAnnounce } = {}) {
         initialSeq: state.match?.seq ?? null,
         onStatus: (s) => {
           setStatus(s);
-          if (s.state !== 'live') return;
+          if (s.state !== 'live' && s.state !== 'polling') return;
+          if (s.state === 'polling' && wasPolling) return; // same poll run, only a new retry
+          wasPolling = s.state === 'polling';
           if (!fresh) refetchSoon(); // back online
           fresh = false; // the next 'live' is a reconnect
         },

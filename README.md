@@ -1,10 +1,19 @@
 # Krikbuzz Live
 
+[![CI](https://github.com/ayyappareddynandipati/krikbuzz-live/actions/workflows/ci.yml/badge.svg)](https://github.com/ayyappareddynandipati/krikbuzz-live/actions/workflows/ci.yml)
+
 A live cricket match centre for fans. A demo T20 match plays all day, one ball about every 2.3 seconds.
 Fans watch the score change, predict the next over, chat, and ask questions about the match. If your
 phone loses signal, you get every missed ball back in order.
 
 **Live link:** https://krikbuzz-live-qx1d.onrender.com (no login needed to watch)
+
+## Screenshots
+
+<p>
+  <img src="docs/screenshots/desktop.png" width="70%" alt="Krikbuzz Live on desktop: score, ball by ball feed, predictions and fan chat"/>
+  <img src="docs/screenshots/phone.png" width="24%" alt="Krikbuzz Live on a phone"/>
+</p>
 
 ## Test logins
 
@@ -42,6 +51,7 @@ These are public test accounts. Anyone can sign up as a fan; signup never create
 2. A simulator plays 5 prepared matches in a mixed order, for ever. Each ball gets a number (`seq`) that only goes up.
 3. Every ball is **saved first, then sent** to all fans. Nothing waits for AI.
 4. A fan who reconnects sends the last `seq` they saw. The server sends the missed balls first, then the live ones.
+   While the WebSocket is down, the page asks for new balls over the API every 2.5 seconds, so the score keeps moving.
 5. If two servers overlap during a deploy, only one bowls. A small lock in MongoDB decides which.
 
 Built with Node 22, Express 5, `ws`, MongoDB, React 19 and Vite. More detail: [ARCHITECTURE.md](ARCHITECTURE.md).
@@ -98,6 +108,9 @@ npm run load -- --url https://krikbuzz-live-qx1d.onrender.com --clients 50 --sec
 node scripts/limits-check.js --url https://krikbuzz-live-qx1d.onrender.com
 ```
 
+On a live link, the contract tests skip the two tests that post a prediction and chat messages, because real fans
+would see them. Set `ALLOW_LIVE_WRITES=1` to run them too.
+
 Latest results on the live link (23 Dec 2026, unless a date is shown):
 
 | Check | Result |
@@ -109,7 +122,7 @@ Latest results on the live link (23 Dec 2026, unless a date is shown):
 | Rate limits and faked addresses | 7 of 7 passed |
 | Real AI, small samples | Ask 9 of 10, moderation 6 of 6. The missed question is now answered by rules, without AI |
 
-On my laptop: 49 unit, 41 integration and 12 contract tests pass. More numbers are at the end of [BUILD_LOG.md](BUILD_LOG.md).
+On my laptop: 56 unit, 41 integration and 12 contract tests pass. More numbers are at the end of [BUILD_LOG.md](BUILD_LOG.md).
 
 ## API
 
@@ -149,3 +162,7 @@ Extra: `GET /api/matches/:id`, `GET /api/matches/:id/chat`, `GET /api/matches/:i
 - **One server** handles all fans. [ARCHITECTURE.md](ARCHITECTURE.md) explains what would change for 100,000 fans.
 
 Other docs: [REQUIREMENTS.md](REQUIREMENTS.md) (the brief, point by point), [BUILD_LOG.md](BUILD_LOG.md) (bugs and fixes).
+
+## License
+
+[MIT](LICENSE)

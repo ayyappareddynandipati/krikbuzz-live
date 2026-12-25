@@ -122,7 +122,7 @@ button, input { font: inherit; }
 .pill-dot { width: .55rem; height: .55rem; border-radius: 50%; background: currentColor; }
 .pill-live { color: var(--turf); }
 .pill-live .pill-dot { animation: pulse 2s infinite; }
-.pill-connecting, .pill-reconnecting { color: var(--gold); }
+.pill-connecting, .pill-reconnecting, .pill-polling { color: var(--gold); }
 .pill-offline { color: #ff8a7e; }
 @keyframes pulse { 50% { opacity: .35; } }
 
