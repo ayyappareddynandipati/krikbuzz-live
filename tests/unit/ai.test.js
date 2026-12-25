@@ -69,10 +69,14 @@ test('rule parser covers common questions and refuses the rest', () => {
     'fall of wickets': 'fall_of_wickets',
     "what's the score": 'score',
     'who will win': 'unsupported',
+    'who is the low scorer': 'unsupported',
+    'worst bowler?': 'unsupported',
     'who won the world cup': 'unsupported',
     'what is the capital of France': 'unsupported',
   };
   for (const [q, intent] of Object.entries(cases)) assert.equal(ruleIntent(q, roster, teams).intent, intent, q);
+  // refused by the rules themselves, so the LLM is never asked and can't give a wrong reason
+  assert.equal(ruleIntent('who is the low scorer', roster, teams).params.reason, 'not_supported');
 });
 
 test('"how are they placed" questions give the score without AI', () => {

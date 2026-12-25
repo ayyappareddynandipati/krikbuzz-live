@@ -31,10 +31,10 @@ These are public test accounts. Anyone can sign up as a fan; signup never create
 | Phone and desktop layout, keyboard use | Working live |
 | Screen reader labels | Tested locally |
 | Bonus: scorecard still opens when you are offline | Working live |
-| Bonus: AI innings summary with 3 highlights | Working live |
-| Bonus: ask by voice | Button is live; speaking a question is not tested on the live link |
-| Bonus: push notification for wickets | Button is live; tested locally with a fake sender, not on a real phone |
-| Bonus: two servers sharing one match through Redis | Tested locally; not used on the live link |
+| Good to have: AI innings summary with 3 highlights | Working live |
+| Bonus: ask by voice | Working live (tested on an Android phone) |
+| Bonus: push notification for wickets | Working live (tested on an Android phone) |
+| Good to have: two servers sharing one match through Redis | Tested locally; not used on the live link |
 
 ## How it works
 
@@ -56,7 +56,7 @@ Built with Node 22, Express 5, `ws`, MongoDB, React 19 and Vite. More detail: [A
   what is being asked from a fixed list. Code then works out the answer from the saved balls. It refuses predictions
   and questions outside this match.
 - **Chat moderation:** a local word filter first, then AI. Abuse is blocked with 422 before anyone sees it.
-- **Innings summary:** code picks the 3 highlights; AI writes one sentence from them, and code checks it.
+- **Innings summary:** code picks the 3 highlights; AI writes one sentence from them, and code checks its numbers.
 - **If AI is down or out of quota,** each feature uses a local backup. AI order: Groq, then Google Gemini, then local rules.
 - **The app itself was built with an AI coding tool (Claude Code).** The full, honest list is in [AI_USAGE.md](AI_USAGE.md).
 
@@ -98,12 +98,13 @@ npm run load -- --url https://krikbuzz-live-qx1d.onrender.com --clients 50 --sec
 node scripts/limits-check.js --url https://krikbuzz-live-qx1d.onrender.com
 ```
 
-Latest results on the live link (23 Dec 2026):
+Latest results on the live link (23 Dec 2026, unless a date is shown):
 
 | Check | Result |
 |---|---|
 | API contract tests | 11 of 11 passed. The 12th (chat) was left out because it uses real AI; it passed in the live run before |
 | 50 fans for 60 seconds, 216 forced disconnects | 0 balls missing, 0 doubled, 0 out of order; slowest ball 71 ms |
+| Same test again on 25 Dec from a cloud machine: 50 fans, 40 seconds, 142 forced disconnects | 0 balls missing, 0 doubled, 0 out of order; slowest ball 158 ms (clock error up to 117 ms) |
 | Time between balls | longest 2.3 seconds (169 balls in a row) |
 | Rate limits and faked addresses | 7 of 7 passed |
 | Real AI, small samples | Ask 9 of 10, moderation 6 of 6. The missed question is now answered by rules, without AI |

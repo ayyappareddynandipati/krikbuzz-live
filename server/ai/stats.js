@@ -12,7 +12,8 @@ const REFUSE = {
   future: "I can't predict what hasn't happened yet. I only report what this match's recorded balls show.",
   other_match: 'I only have data for this match, not other matches, seasons or career records.',
   unknown_player: "That player isn't in this match, so I have no data on them.",
-  no_data: "The recorded balls of this match can't answer that, so I won't guess.",
+  no_data: "I can't answer that type of question yet, so I won't guess. Try asking about the score, top scorer or best bowler.",
+  not_supported: "I can tell you the top scorer and best bowler, but not the lowest or worst ones yet.",
   not_started: 'No balls have been bowled in this innings yet.',
   off_topic: 'I can only answer questions about this match from its recorded balls.',
 };

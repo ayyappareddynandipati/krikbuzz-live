@@ -68,6 +68,8 @@ export function ruleIntent(question, roster, teams = []) {
   if (!players.length && unknownName(question, roster, teams)) return { intent: 'unsupported', params: { reason: 'unknown_player' } };
   if (players.length >= 2 && /\b(compare|vs|versus|better|or|than|between)\b/.test(q)) return { intent: 'compare_players', params: { players: players.slice(0, 2) } };
   if (players.length === 1 && /\b(how|when).*\b(out|dismiss\w*|get out|got out)\b|\bdismissal\b/.test(q)) return { intent: 'dismissal', params: { player: players[0] } };
+  // Clear questions we have no answer for: refuse here, so the LLM can't pick a wrong reason and no quota is used.
+  if (/\b(low|lowest|worst|least|fewest|bottom) (run ?)?(scorers?|scores?|runs|bowlers?|batters?|batsm[ae]n|wickets)\b/.test(q)) return { intent: 'unsupported', params: { reason: 'not_supported' } };
   if (/\b(top|highest|leading|best) (run ?)?scorer\b|\bmost runs\b|\bhighest (individual )?score\b|\btop scorer\b|sabse (zyada|jyada) run/.test(q)) return { intent: 'top_scorer', params: { innings, team } };
   if (/\b(best|top|leading) bowl(er|ing)\b|\bmost wickets\b|\bbest figures\b|sabse (zyada|jyada) wicket/.test(q)) return { intent: 'best_bowler', params: { innings, team } };
   if (!players.length && asksHowTheyStand(q, team)) return { intent: 'score', params: { innings } };

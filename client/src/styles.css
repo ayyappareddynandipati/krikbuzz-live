@@ -283,7 +283,7 @@ tr.strike th[scope='row'] { color: var(--leather-dark); }
   .panel { display: block; margin: 0; }
   .panel-live { grid-area: live; }
   .panel-predict { grid-area: predict; }
-  .panel-chat { grid-area: chat; position: sticky; top: calc(var(--board-h, 220px) + 1rem); }
+  .panel-chat { grid-area: chat; }
   .panel-ask { grid-area: ask; }
   .panel-card { grid-area: card; }
   .feed { max-height: calc(100vh - 300px); overflow-y: auto; }

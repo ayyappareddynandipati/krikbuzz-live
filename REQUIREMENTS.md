@@ -11,7 +11,7 @@ Scoring: 100 core points + up to 30 bonus (capped at 100). Mandatory items count
 | Fan chat | 10 | M5 realtime chat per match, 5 msgs / 10 s rate limit, AI moderation blocks abuse with HTTP 422 | `server/chat/*` | `tests/unit/moderation.test.js`, `tests/integration/chat.test.js` |
 | AI features | 18 | M6a one AI commentary line per ball, from ball data only, never blocking the feed. M6b "Ask the match" from stored data, never invents numbers, refuses what data can't answer | `server/ai/*` | `tests/unit/ai.test.js`, `tests/unit/commentary-facts.test.js`, `tests/integration/commentary.test.js`, `tests/integration/ask.test.js` (30+ questions) |
 | Engineering | 15 | Contract tests, unit tests, docs, commits, UX (M7: responsive, loading/empty/error states, keyboard, screen reader) | `tests/`, `client/` | `npm test`, `npm run test:contract`, `npm run lint` |
-| Bonus | +30 | G1 Redis pub/sub across 2 instances, G2 AI innings summary with 3 highlights, push notifications for wickets, offline PWA scorecard, voice Ask | see README feature table | see README |
+| Bonus and good to have | +30 (bonus) | Bonus: wicket push notifications, offline PWA scorecard, voice Ask. Good to have: G1 Redis pub/sub across 2 instances, G2 AI innings summary with 3 highlights | see README feature table | see README |
 
 ## Required contract (kept exactly)
 

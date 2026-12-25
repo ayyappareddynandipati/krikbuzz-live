@@ -2,7 +2,7 @@
 
 I built this project with Claude as my AI development partner. Claude helped with planning, code, tests, reviews and documentation. I set up the accounts and deployment, ran and tested the app, read the production logs, and made every commit and push.
 
-**What is not finished (23 Dec 2026):** I have not yet read every file line by line. I am still studying the code.
+**My understanding (25 Dec 2026):** Claude wrote most of the code, and I have read through it.
 
 ## What AI did and how it was checked
 
